@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactElement } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import dayjs from "dayjs";
-import { CheckCircle2, Play, RefreshCw, ScanLine, TriangleAlert } from "lucide-react";
+import { CheckCircle2, Play, RefreshCw, ScanLine, ShieldAlert, TriangleAlert } from "lucide-react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { useAuth } from "@/app/auth-context";
@@ -30,6 +30,9 @@ import type {
   MesDispatchBoardResponse,
   MesDowntimeCloseResponse,
   MesDowntimeCreateResponse,
+  MesExceptionCreateResponse,
+  MesExceptionListResponse,
+  MesExceptionUpdateResponse,
   MesGenealogyResponse,
   MesLotConsumptionCreateResponse,
   MesMaterialLotListResponse,
@@ -62,6 +65,16 @@ function nonconformanceBadgeClass(status: string): string {
   }
   if (status === "resolved") {
     return "border-blue-300 bg-blue-50 text-blue-700";
+  }
+  return "border-emerald-300 bg-emerald-50 text-emerald-700";
+}
+
+function exceptionBadgeClass(status: string): string {
+  if (status === "open") {
+    return "border-red-300 bg-red-50 text-red-700";
+  }
+  if (status === "acknowledged") {
+    return "border-amber-300 bg-amber-50 text-amber-700";
   }
   return "border-emerald-300 bg-emerald-50 text-emerald-700";
 }
@@ -119,6 +132,15 @@ export function MesTabletPage(): ReactElement {
   const [dispositionByNonconformance, setDispositionByNonconformance] = useState<Record<string, string>>({});
   const [nextStatusByNonconformance, setNextStatusByNonconformance] = useState<Record<string, "contained" | "resolved" | "closed">>({});
 
+  const [exceptionType, setExceptionType] = useState("downtime");
+  const [exceptionSeverity, setExceptionSeverity] = useState("high");
+  const [exceptionTitle, setExceptionTitle] = useState("");
+  const [exceptionDescription, setExceptionDescription] = useState("");
+  const [exceptionWorkOrderId, setExceptionWorkOrderId] = useState("");
+  const [exceptionMachineId, setExceptionMachineId] = useState("");
+  const [ackNoteByException, setAckNoteByException] = useState<Record<string, string>>({});
+  const [resolveNoteByException, setResolveNoteByException] = useState<Record<string, string>>({});
+
   const [genealogyWorkOrderId, setGenealogyWorkOrderId] = useState("");
 
   const dispatchQuery = useQuery({
@@ -158,6 +180,15 @@ export function MesTabletPage(): ReactElement {
     queryFn: () =>
       apiFetch<MesNonconformanceListResponse>(
         `/mes/nonconformances?${new URLSearchParams({ line: selectedLine, limit: "25" }).toString()}`
+      )
+  });
+
+  const exceptionsQuery = useQuery({
+    queryKey: ["mes-tablet-exceptions", selectedLine],
+    enabled: selectedLine.length > 0,
+    queryFn: () =>
+      apiFetch<MesExceptionListResponse>(
+        `/mes/exceptions?${new URLSearchParams({ line: selectedLine, limit: "25" }).toString()}`
       )
   });
 
@@ -405,6 +436,98 @@ export function MesTabletPage(): ReactElement {
     }
   });
 
+  const exceptionCreateMutation = useMutation({
+    mutationFn: () =>
+      apiFetch<MesExceptionCreateResponse>("/mes/exceptions", {
+        method: "POST",
+        body: {
+          line: selectedLine,
+          machineId: exceptionMachineId.trim() || downtimeMachineId.trim() || undefined,
+          workOrderId: exceptionWorkOrderId.trim() || selectedWorkOrderId.trim() || undefined,
+          type: exceptionType.trim(),
+          severity: exceptionSeverity,
+          title: exceptionTitle.trim(),
+          description: exceptionDescription.trim() || undefined
+        }
+      }),
+    onSuccess: (created) => {
+      toast.success("Exception raised", {
+        description: `${created.title} is now ${created.status}.`
+      });
+      setExceptionTitle("");
+      setExceptionDescription("");
+      void Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["mes-tablet-exceptions", selectedLine] }),
+        queryClient.invalidateQueries({ queryKey: ["mes-tablet-dispatch", selectedLine] })
+      ]);
+    },
+    onError: (error) => {
+      if (isApiRequestError(error)) {
+        toast.error("Exception create failed", { description: error.message });
+        return;
+      }
+      toast.error("Exception create failed", { description: "Unexpected error while creating exception." });
+    }
+  });
+
+  const exceptionAcknowledgeMutation = useMutation({
+    mutationFn: (payload: { exceptionId: string; acknowledgementNote?: string }) =>
+      apiFetch<MesExceptionUpdateResponse>(`/mes/exceptions/${payload.exceptionId}/acknowledge`, {
+        method: "PATCH",
+        body: {
+          acknowledgementNote: payload.acknowledgementNote
+        }
+      }),
+    onSuccess: (updated) => {
+      toast.success("Exception acknowledged", {
+        description: `${updated.title} acknowledged.`
+      });
+      setAckNoteByException((current) => ({ ...current, [updated.exceptionId]: "" }));
+      void Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["mes-tablet-exceptions", selectedLine] }),
+        queryClient.invalidateQueries({ queryKey: ["mes-tablet-dispatch", selectedLine] })
+      ]);
+    },
+    onError: (error) => {
+      if (isApiRequestError(error)) {
+        toast.error("Exception acknowledge failed", { description: error.message });
+        return;
+      }
+      toast.error("Exception acknowledge failed", {
+        description: "Unexpected error while acknowledging exception."
+      });
+    }
+  });
+
+  const exceptionResolveMutation = useMutation({
+    mutationFn: (payload: { exceptionId: string; resolutionNote: string }) =>
+      apiFetch<MesExceptionUpdateResponse>(`/mes/exceptions/${payload.exceptionId}/resolve`, {
+        method: "PATCH",
+        body: {
+          resolutionNote: payload.resolutionNote
+        }
+      }),
+    onSuccess: (updated) => {
+      toast.success("Exception resolved", {
+        description: `${updated.title} resolved.`
+      });
+      setResolveNoteByException((current) => ({ ...current, [updated.exceptionId]: "" }));
+      void Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["mes-tablet-exceptions", selectedLine] }),
+        queryClient.invalidateQueries({ queryKey: ["mes-tablet-dispatch", selectedLine] })
+      ]);
+    },
+    onError: (error) => {
+      if (isApiRequestError(error)) {
+        toast.error("Exception resolve failed", { description: error.message });
+        return;
+      }
+      toast.error("Exception resolve failed", {
+        description: "Unexpected error while resolving exception."
+      });
+    }
+  });
+
   const lotConsumptionMutation = useMutation({
     mutationFn: (payload: { workOrderId: string; lotId: string; quantity: number }) =>
       apiFetch<MesLotConsumptionCreateResponse>(`/mes/work-orders/${payload.workOrderId}/lot-consumptions`, {
@@ -436,6 +559,7 @@ export function MesTabletPage(): ReactElement {
   const dispatchItems = dispatchQuery.data?.items ?? [];
   const qualityItems = qualityQuery.data?.items ?? [];
   const nonconformanceItems = nonconformanceQuery.data?.items ?? [];
+  const exceptionItems = exceptionsQuery.data?.items ?? [];
   const lotItems = lotsQuery.data?.items ?? [];
   const openDowntime = downtimeEvents.filter((event) => event.endedAt === null);
 
@@ -485,6 +609,7 @@ export function MesTabletPage(): ReactElement {
                     oeeQuery.refetch(),
                     qualityQuery.refetch(),
                     nonconformanceQuery.refetch(),
+                    exceptionsQuery.refetch(),
                     lotsQuery.refetch()
                   ]);
                 }}
@@ -538,14 +663,36 @@ export function MesTabletPage(): ReactElement {
                             {item.partNumber} · target {item.targetQuantity} · produced {item.producedQuantity} · scrap {item.scrapQuantity}
                           </p>
                         </div>
-                        <Badge variant="outline" className="text-xs">
-                          {mesWorkOrderStatusLabel(item.status)}
-                        </Badge>
+                        <div className="flex flex-wrap gap-1">
+                          <Badge variant="outline" className="text-xs">
+                            {mesWorkOrderStatusLabel(item.status)}
+                          </Badge>
+                          <Badge variant="secondary" className="text-xs">P{item.priority}</Badge>
+                          {item.isLate ? (
+                            <Badge variant="outline" className="border-red-300 bg-red-50 text-red-700 text-xs">
+                              Late
+                            </Badge>
+                          ) : null}
+                          {item.conflictWorkOrderIds.length > 0 ? (
+                            <Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-700 text-xs">
+                              Conflict
+                            </Badge>
+                          ) : null}
+                        </div>
                       </div>
 
                       <p className="mt-2 text-[11px] text-zinc-500">
-                        Machine {item.machineId ?? "unassigned"} · scheduled {item.scheduledStartAt ? dayjs(item.scheduledStartAt).format("MMM D, h:mm A") : "not set"}
+                        Machine {item.machineId ?? "unassigned"} · scheduled{" "}
+                        {item.scheduledStartAt ? dayjs(item.scheduledStartAt).format("MMM D, h:mm A") : "not set"}
+                        {item.scheduledEndAt ? ` - ${dayjs(item.scheduledEndAt).format("h:mm A")}` : ""}
+                        {" · "}duration {item.plannedDurationMinutes ?? "n/a"} min
+                        {" · "}due {item.dueAt ? dayjs(item.dueAt).format("MMM D, h:mm A") : "not set"}
                       </p>
+                      {item.conflictWorkOrderIds.length > 0 ? (
+                        <p className="mt-1 text-[11px] text-amber-700">
+                          Conflicts with: {item.conflictWorkOrderIds.join(", ")}
+                        </p>
+                      ) : null}
 
                       <div className="mt-3 flex flex-wrap gap-2">
                         {item.operations.map((operation) => (
@@ -773,6 +920,8 @@ export function MesTabletPage(): ReactElement {
                             setDowntimeMachineId(item.machineId ?? "");
                             setQualityWorkOrderId(item.workOrderId);
                             setNonconformanceWorkOrderId(item.workOrderId);
+                            setExceptionWorkOrderId(item.workOrderId);
+                            setExceptionMachineId(item.machineId ?? "");
                             setGenealogyWorkOrderId(item.workOrderId);
                           }}
                         >
@@ -1072,6 +1221,160 @@ export function MesTabletPage(): ReactElement {
                             }
                           >
                             Update NC
+                          </Button>
+                        </div>
+                      ) : null}
+                    </div>
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2">
+                  <ShieldAlert className="h-4 w-4" />
+                  Exceptions
+                </CardTitle>
+                <CardDescription>Raise, acknowledge, and resolve line exceptions in real time.</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-2">
+                {canExecute ? (
+                  <>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <Select value={exceptionType} onValueChange={setExceptionType}>
+                        <SelectTrigger className="bg-white">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="schedule">Schedule</SelectItem>
+                          <SelectItem value="quality">Quality</SelectItem>
+                          <SelectItem value="material">Material</SelectItem>
+                          <SelectItem value="downtime">Downtime</SelectItem>
+                          <SelectItem value="safety">Safety</SelectItem>
+                        </SelectContent>
+                      </Select>
+                      <Select value={exceptionSeverity} onValueChange={setExceptionSeverity}>
+                        <SelectTrigger className="bg-white">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="low">Low</SelectItem>
+                          <SelectItem value="medium">Medium</SelectItem>
+                          <SelectItem value="high">High</SelectItem>
+                          <SelectItem value="critical">Critical</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <Input
+                      value={exceptionTitle}
+                      onChange={(event) => setExceptionTitle(event.target.value)}
+                      placeholder="Exception title"
+                    />
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <Input
+                        value={exceptionWorkOrderId}
+                        onChange={(event) => setExceptionWorkOrderId(event.target.value)}
+                        placeholder="Work order ID (optional)"
+                      />
+                      <Input
+                        value={exceptionMachineId}
+                        onChange={(event) => setExceptionMachineId(event.target.value)}
+                        placeholder="Machine ID (optional)"
+                      />
+                    </div>
+                    <Textarea
+                      value={exceptionDescription}
+                      onChange={(event) => setExceptionDescription(event.target.value)}
+                      rows={2}
+                      placeholder="Description (optional)"
+                    />
+                    <Button
+                      type="button"
+                      className="w-full"
+                      disabled={exceptionCreateMutation.isPending || !exceptionTitle.trim()}
+                      onClick={() => void exceptionCreateMutation.mutateAsync()}
+                    >
+                      Raise Exception
+                    </Button>
+                  </>
+                ) : (
+                  <p className="text-sm text-zinc-600">Execution permission is required to raise exceptions.</p>
+                )}
+
+                {exceptionsQuery.isFetching ? <Skeleton className="h-20 w-full" /> : null}
+
+                <div className="space-y-2">
+                  {exceptionItems.slice(0, 8).map((item) => (
+                    <div key={item.exceptionId} className="rounded border border-zinc-200 bg-zinc-50 p-2 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="font-medium text-zinc-800">{item.title}</p>
+                        <Badge variant="outline" className={exceptionBadgeClass(item.status)}>
+                          {item.status}
+                        </Badge>
+                      </div>
+                      <p className="mt-1 text-zinc-600">
+                        {item.type} · {item.severity} · {dayjs(item.createdAt).format("MMM D, h:mm A")}
+                      </p>
+                      {item.description ? (
+                        <p className="mt-1 text-zinc-600">{item.description}</p>
+                      ) : null}
+                      {canExecute && item.status === "open" ? (
+                        <div className="mt-2 grid gap-2 sm:grid-cols-[1fr_auto]">
+                          <Input
+                            className="h-8"
+                            value={ackNoteByException[item.exceptionId] ?? ""}
+                            onChange={(event) =>
+                              setAckNoteByException((current) => ({
+                                ...current,
+                                [item.exceptionId]: event.target.value
+                              }))
+                            }
+                            placeholder="Acknowledgement note"
+                          />
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() =>
+                              void exceptionAcknowledgeMutation.mutateAsync({
+                                exceptionId: item.exceptionId,
+                                acknowledgementNote: ackNoteByException[item.exceptionId] ?? undefined
+                              })
+                            }
+                          >
+                            Acknowledge
+                          </Button>
+                        </div>
+                      ) : null}
+                      {canManage && item.status !== "resolved" ? (
+                        <div className="mt-2 grid gap-2 sm:grid-cols-[1fr_auto]">
+                          <Input
+                            className="h-8"
+                            value={resolveNoteByException[item.exceptionId] ?? ""}
+                            onChange={(event) =>
+                              setResolveNoteByException((current) => ({
+                                ...current,
+                                [item.exceptionId]: event.target.value
+                              }))
+                            }
+                            placeholder="Resolution note"
+                          />
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={
+                              exceptionResolveMutation.isPending ||
+                              !(resolveNoteByException[item.exceptionId]?.trim() || "").length
+                            }
+                            onClick={() =>
+                              void exceptionResolveMutation.mutateAsync({
+                                exceptionId: item.exceptionId,
+                                resolutionNote: resolveNoteByException[item.exceptionId]?.trim() ?? ""
+                              })
+                            }
+                          >
+                            Resolve
                           </Button>
                         </div>
                       ) : null}

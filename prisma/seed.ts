@@ -19,6 +19,9 @@ export async function seedDatabase(): Promise<{
   await prisma.auditEvent.deleteMany();
   await prisma.eSignature.deleteMany();
   await prisma.integrationSyncJob.deleteMany();
+  await prisma.mesException.deleteMany();
+  await prisma.changeoverRun.deleteMany();
+  await prisma.changeoverStandard.deleteMany();
   await prisma.lotConsumption.deleteMany();
   await prisma.materialLot.deleteMany();
   await prisma.qualityCheck.deleteMany();
@@ -256,8 +259,13 @@ export async function seedDatabase(): Promise<{
       partNumber: "PN-ALPHA-01",
       description: "Line A startup order for alpha part.",
       targetQuantity: 240,
+      priority: 4,
+      plannedDurationMinutes: 180,
       status: "planned",
       scheduledStartAt: new Date(Date.now() + 1000 * 60 * 30),
+      scheduledEndAt: new Date(Date.now() + 1000 * 60 * 210),
+      dueAt: new Date(Date.now() + 1000 * 60 * 60 * 6),
+      schedulerNote: "Prime line with extra warm-up due to resin lot change.",
       createdByUserId: supervisor.id,
       operations: {
         create: [
@@ -285,6 +293,49 @@ export async function seedDatabase(): Promise<{
       quantityReceived: 500,
       quantityRemaining: 500,
       receivedByUserId: supervisor.id
+    }
+  });
+
+  await prisma.mesException.create({
+    data: {
+      line: machine.line,
+      machineId: machine.id,
+      workOrderId: workOrder.id,
+      type: "schedule",
+      severity: "medium",
+      title: "Warm-up delay risk",
+      description: "Potential startup slip due to extended warm-up cycle.",
+      raisedByUserId: supervisor.id
+    }
+  });
+
+  const standard = await prisma.changeoverStandard.create({
+    data: {
+      line: machine.line,
+      machineId: machine.id,
+      name: "Filler Product Family Changeover",
+      description: "Standard setup when switching product families on filler head.",
+      expectedMinutes: 35,
+      steps: [
+        "Stop line and perform lockout verification",
+        "Swap nozzles and sanitize contact parts",
+        "Run first article and verify seal + fill level"
+      ],
+      createdByUserId: supervisor.id
+    }
+  });
+
+  await prisma.changeoverRun.create({
+    data: {
+      line: machine.line,
+      machineId: machine.id,
+      workOrderId: workOrder.id,
+      standardId: standard.id,
+      status: "planned",
+      plannedStartAt: new Date(Date.now() + 1000 * 60 * 20),
+      expectedMinutes: 35,
+      note: "Planned before alpha startup.",
+      createdByUserId: supervisor.id
     }
   });
 

@@ -27,6 +27,14 @@ Default role mapping:
 - `PATCH /mes/work-orders/:workOrderId/operations/:operationId`
 - `POST /mes/work-orders/:workOrderId/events`
 
+Scheduling metadata carried on work orders:
+- `priority` (`1-5`, default `3`)
+- `plannedDurationMinutes` (`5-1440`, optional)
+- `scheduledStartAt` (optional)
+- `scheduledEndAt` (derived from start + duration when available)
+- `dueAt` (optional)
+- `schedulerNote` (optional)
+
 Permission split:
 - Planning endpoints: `POST /mes/work-orders`, `PATCH /mes/dispatch/work-orders/:workOrderId/schedule` require `mes:plan`.
 - Operator execution endpoints require `mes:execute`.
@@ -57,7 +65,50 @@ Signature checkpoint:
 - `GET /mes/dispatch/board`
 - `PATCH /mes/dispatch/work-orders/:workOrderId/schedule`
 
-### 6) Integration + Reconciliation
+Dispatch board response includes:
+- Summary counters: `latePlanned`, `conflicted`, `openExceptions` (in addition to planned/inProgress/completed/cancelled totals)
+- Item-level signals: `isLate`, `conflictWorkOrderIds`
+- Scheduling fields listed in Execution Core
+
+Schedule patch supports:
+- `scheduledStartAt`
+- `plannedDurationMinutes` (`null` clears)
+- `priority`
+- `dueAt` (`null` clears)
+- `schedulerNote` (`null` clears)
+
+### 6) Exceptions (R2.7 Stream 1)
+- `POST /mes/exceptions` (raise line exception, `mes:execute`)
+- `GET /mes/exceptions` (line exception inbox, `mes:read`)
+- `PATCH /mes/exceptions/:exceptionId/acknowledge` (`mes:execute`)
+- `PATCH /mes/exceptions/:exceptionId/resolve` (`mes:manage`)
+
+Exception statuses:
+- `open`
+- `acknowledged`
+- `resolved`
+
+### 7) Planner Grid + Changeover (R2.7 Stream 2)
+- `POST /mes/changeover-standards` (`mes:plan`)
+- `GET /mes/changeover-standards` (`mes:read`)
+- `PATCH /mes/changeover-standards/:standardId` (`mes:plan`)
+- `POST /mes/changeover-runs` (`mes:plan`)
+- `GET /mes/changeover-runs` (`mes:read`)
+- `PATCH /mes/changeover-runs/:runId/start` (`mes:execute`)
+- `PATCH /mes/changeover-runs/:runId/complete` (`mes:execute`)
+
+Changeover run statuses:
+- `planned`
+- `in_progress`
+- `completed`
+- `cancelled`
+
+Setup loss calculation:
+- `actualMinutes = endedAt - startedAt` (rounded to minute, lower bound `0`)
+- `setupLossMinutes = actualMinutes - expectedMinutes`
+- Positive values indicate a setup overrun; negative values indicate setup beat target.
+
+### 8) Integration + Reconciliation
 - `POST /mes/integration-sync`
 - `GET /mes/integration-sync`
 - `GET /mes/integration-sync/reconciliation`
@@ -68,4 +119,6 @@ Signature checkpoint:
 - `403 FORBIDDEN`
 - `404 *_NOT_FOUND`
 - `409 *_MISMATCH | *_OUT_OF_SCOPE | INVALID_*_TRANSITION | *_INSUFFICIENT_QUANTITY`
+- `409 INVALID_MES_EXCEPTION_STATUS_TRANSITION`
+- `409 INVALID_CHANGEOVER_RUN_STATUS_TRANSITION | INVALID_CHANGEOVER_TIMESTAMPS`
 - `422 VALIDATION_ERROR | MES_SIGNATURE_REQUIRED`

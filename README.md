@@ -25,8 +25,11 @@ This repo contains:
   - Post-R1 skills matrix core APIs (backend-first)
   - Post-R1 MES Control Deck (KPI filters/auto-refresh + dispatch controls)
   - MES line tablet mode (`/mes/tablet`) for touch-first execution workflows
+  - MES planner grid mode (`/mes/planner`) for time-grid resequencing and schedule edits
   - R2.5 MES execution APIs (work orders, OEE inputs, quality, traceability, dispatch, integration reconciliation)
   - Planner role with plan-only MES access (`mes:plan`) for work order create/schedule
+  - R2.7 scheduling + exception hardening (priority/due/duration scheduling metadata, conflict/late signals, exception inbox lifecycle)
+  - R2.7 planner changeover workflows (standard work templates + setup-loss tracking)
 
 ## Prerequisites
 - Bun `>=1.3`
@@ -168,6 +171,17 @@ Frontend uses dev proxy to backend at `http://localhost:3000` by default.
 - `POST /api/v1/mes/nonconformances`
 - `GET /api/v1/mes/nonconformances`
 - `PATCH /api/v1/mes/nonconformances/:nonconformanceId/status`
+- `POST /api/v1/mes/exceptions`
+- `GET /api/v1/mes/exceptions`
+- `PATCH /api/v1/mes/exceptions/:exceptionId/acknowledge`
+- `PATCH /api/v1/mes/exceptions/:exceptionId/resolve`
+- `POST /api/v1/mes/changeover-standards`
+- `GET /api/v1/mes/changeover-standards`
+- `PATCH /api/v1/mes/changeover-standards/:standardId`
+- `POST /api/v1/mes/changeover-runs`
+- `GET /api/v1/mes/changeover-runs`
+- `PATCH /api/v1/mes/changeover-runs/:runId/start`
+- `PATCH /api/v1/mes/changeover-runs/:runId/complete`
 - `POST /api/v1/mes/material-lots`
 - `GET /api/v1/mes/material-lots`
 - `POST /api/v1/mes/work-orders/:workOrderId/lot-consumptions`

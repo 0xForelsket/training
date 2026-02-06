@@ -203,6 +203,281 @@ describe("R2.5 full MES scope", () => {
       .expect(200);
   });
 
+  it("supports advanced scheduling metadata and conflict visibility on dispatch board", async () => {
+    const firstScheduleStart = new Date(Date.now() + 1000 * 60 * 60 * 12);
+    const secondScheduleStart = new Date(Date.now() + 1000 * 60 * 60 * 12 + 1000 * 60 * 30);
+
+    const first = await request(app)
+      .post("/api/v1/mes/work-orders")
+      .set("Authorization", bearer(plannerAccessToken))
+      .send({
+        line: "Line A",
+        machineId: "M-100",
+        orderCode: `WO-SCHED-1-${Date.now()}`,
+        partNumber: "PN-SCHED-01",
+        targetQuantity: 120,
+        priority: 5,
+        plannedDurationMinutes: 120,
+        scheduledStartAt: firstScheduleStart.toISOString(),
+        dueAt: new Date(firstScheduleStart.getTime() + 1000 * 60 * 180).toISOString(),
+        schedulerNote: "Requires setup tooling A.",
+        operations: [
+          { sequence: 10, code: "OP-SET", name: "Setup", assignedUserId: operatorUserId },
+          { sequence: 20, code: "OP-RUN", name: "Run", assignedUserId: operatorUserId }
+        ]
+      })
+      .expect(201);
+
+    const second = await request(app)
+      .post("/api/v1/mes/work-orders")
+      .set("Authorization", bearer(plannerAccessToken))
+      .send({
+        line: "Line A",
+        machineId: "M-100",
+        orderCode: `WO-SCHED-2-${Date.now()}`,
+        partNumber: "PN-SCHED-02",
+        targetQuantity: 90,
+        priority: 2,
+        plannedDurationMinutes: 90,
+        scheduledStartAt: secondScheduleStart.toISOString(),
+        dueAt: new Date(secondScheduleStart.getTime() + 1000 * 60 * 180).toISOString(),
+        operations: [
+          { sequence: 10, code: "OP-SET", name: "Setup", assignedUserId: operatorUserId },
+          { sequence: 20, code: "OP-RUN", name: "Run", assignedUserId: operatorUserId }
+        ]
+      })
+      .expect(201);
+
+    const board = await request(app)
+      .get("/api/v1/mes/dispatch/board")
+      .set("Authorization", bearer(supervisorAccessToken))
+      .query({ line: "Line A" })
+      .expect(200);
+
+    const firstBoardItem = board.body.items.find((item: { workOrderId: string }) => item.workOrderId === first.body.workOrderId);
+    const secondBoardItem = board.body.items.find((item: { workOrderId: string }) => item.workOrderId === second.body.workOrderId);
+
+    expect(firstBoardItem).toBeDefined();
+    expect(secondBoardItem).toBeDefined();
+    expect(firstBoardItem.priority).toBe(5);
+    expect(firstBoardItem.plannedDurationMinutes).toBe(120);
+    expect(firstBoardItem.scheduledEndAt).toBeTruthy();
+    expect(firstBoardItem.dueAt).toBeTruthy();
+    expect(firstBoardItem.conflictWorkOrderIds).toContain(second.body.workOrderId);
+    expect(secondBoardItem.conflictWorkOrderIds).toContain(first.body.workOrderId);
+    expect(board.body.summary.conflicted).toBeGreaterThanOrEqual(2);
+
+    const scheduled = await request(app)
+      .patch(`/api/v1/mes/dispatch/work-orders/${second.body.workOrderId}/schedule`)
+      .set("Authorization", bearer(plannerAccessToken))
+      .send({
+        plannedDurationMinutes: 75,
+        priority: 4,
+        dueAt: null,
+        schedulerNote: "Moved after changeover."
+      })
+      .expect(200);
+
+    expect(scheduled.body.priority).toBe(4);
+    expect(scheduled.body.plannedDurationMinutes).toBe(75);
+    expect(scheduled.body.dueAt).toBeNull();
+    expect(scheduled.body.schedulerNote).toBe("Moved after changeover.");
+  });
+
+  it("supports exception create, acknowledge, resolve, and role guardrails", async () => {
+    const baselineBoard = await request(app)
+      .get("/api/v1/mes/dispatch/board")
+      .set("Authorization", bearer(supervisorAccessToken))
+      .query({ line: "Line A" })
+      .expect(200);
+    const baselineOpenExceptions = baselineBoard.body.summary.openExceptions as number;
+
+    await request(app)
+      .post("/api/v1/mes/exceptions")
+      .set("Authorization", bearer(plannerAccessToken))
+      .send({
+        line: "Line A",
+        type: "schedule",
+        severity: "high",
+        title: "Planner should not create"
+      })
+      .expect(403);
+
+    const created = await request(app)
+      .post("/api/v1/mes/exceptions")
+      .set("Authorization", bearer(operatorAccessToken))
+      .send({
+        line: "Line A",
+        machineId: "M-100",
+        workOrderId,
+        type: "quality",
+        severity: "high",
+        title: "Seal drift needs immediate review",
+        description: "Gauge dropped below lower control limit."
+      })
+      .expect(201);
+
+    const afterCreateBoard = await request(app)
+      .get("/api/v1/mes/dispatch/board")
+      .set("Authorization", bearer(supervisorAccessToken))
+      .query({ line: "Line A" })
+      .expect(200);
+    expect(afterCreateBoard.body.summary.openExceptions).toBe(baselineOpenExceptions + 1);
+
+    const acknowledged = await request(app)
+      .patch(`/api/v1/mes/exceptions/${created.body.exceptionId}/acknowledge`)
+      .set("Authorization", bearer(operatorAccessToken))
+      .send({
+        acknowledgementNote: "Line lead acknowledged and containment started."
+      })
+      .expect(200);
+
+    expect(acknowledged.body.status).toBe("acknowledged");
+    expect(acknowledged.body.acknowledgementNote).toBe("Line lead acknowledged and containment started.");
+
+    await request(app)
+      .patch(`/api/v1/mes/exceptions/${created.body.exceptionId}/resolve`)
+      .set("Authorization", bearer(plannerAccessToken))
+      .send({
+        resolutionNote: "Planner should not resolve."
+      })
+      .expect(403);
+
+    const resolved = await request(app)
+      .patch(`/api/v1/mes/exceptions/${created.body.exceptionId}/resolve`)
+      .set("Authorization", bearer(supervisorAccessToken))
+      .send({
+        resolutionNote: "Process adjusted and quality window restored."
+      })
+      .expect(200);
+
+    expect(resolved.body.status).toBe("resolved");
+    expect(resolved.body.resolutionNote).toBe("Process adjusted and quality window restored.");
+
+    const resolvedList = await request(app)
+      .get("/api/v1/mes/exceptions")
+      .set("Authorization", bearer(supervisorAccessToken))
+      .query({
+        line: "Line A",
+        status: "resolved"
+      })
+      .expect(200);
+
+    expect(
+      resolvedList.body.items.some((item: { exceptionId: string }) => item.exceptionId === created.body.exceptionId)
+    ).toBe(true);
+
+    const afterResolveBoard = await request(app)
+      .get("/api/v1/mes/dispatch/board")
+      .set("Authorization", bearer(supervisorAccessToken))
+      .query({ line: "Line A" })
+      .expect(200);
+    expect(afterResolveBoard.body.summary.openExceptions).toBe(baselineOpenExceptions);
+  });
+
+  it("supports planner grid scheduling operations and setup-loss tracking for changeovers", async () => {
+    const standard = await request(app)
+      .post("/api/v1/mes/changeover-standards")
+      .set("Authorization", bearer(plannerAccessToken))
+      .send({
+        line: "Line A",
+        machineId: "M-100",
+        name: "Bottle size swap",
+        description: "Swap guides and verify seal.",
+        expectedMinutes: 35,
+        steps: ["Stop and lock line", "Swap guides", "Run first article"]
+      })
+      .expect(201);
+
+    const createdWorkOrder = await request(app)
+      .post("/api/v1/mes/work-orders")
+      .set("Authorization", bearer(plannerAccessToken))
+      .send({
+        line: "Line A",
+        machineId: "M-100",
+        orderCode: `WO-PLAN-GRID-${Date.now()}`,
+        partNumber: "PN-GRID-01",
+        targetQuantity: 180,
+        priority: 4,
+        plannedDurationMinutes: 150,
+        operations: [
+          { sequence: 10, code: "OP-SET", name: "Setup", assignedUserId: operatorUserId },
+          { sequence: 20, code: "OP-RUN", name: "Run", assignedUserId: operatorUserId }
+        ]
+      })
+      .expect(201);
+
+    const rescheduled = await request(app)
+      .patch(`/api/v1/mes/dispatch/work-orders/${createdWorkOrder.body.workOrderId}/schedule`)
+      .set("Authorization", bearer(plannerAccessToken))
+      .send({
+        machineId: "M-100",
+        scheduledStartAt: new Date(Date.now() + 1000 * 60 * 60 * 4).toISOString(),
+        dueAt: new Date(Date.now() + 1000 * 60 * 60 * 8).toISOString(),
+        plannedDurationMinutes: 150,
+        priority: 5,
+        schedulerNote: "Sequenced after sanitation and before family B run."
+      })
+      .expect(200);
+
+    expect(rescheduled.body.priority).toBe(5);
+    expect(rescheduled.body.scheduledEndAt).toBeTruthy();
+    expect(rescheduled.body.schedulerNote).toContain("Sequenced");
+
+    const plannedRun = await request(app)
+      .post("/api/v1/mes/changeover-runs")
+      .set("Authorization", bearer(plannerAccessToken))
+      .send({
+        line: "Line A",
+        machineId: "M-100",
+        workOrderId: createdWorkOrder.body.workOrderId,
+        standardId: standard.body.standardId,
+        plannedStartAt: new Date(Date.now() + 1000 * 60 * 60 * 3.5).toISOString(),
+        note: "Planned from time-grid changeover lane."
+      })
+      .expect(201);
+
+    await request(app)
+      .patch(`/api/v1/mes/changeover-runs/${plannedRun.body.runId}/start`)
+      .set("Authorization", bearer(plannerAccessToken))
+      .send({})
+      .expect(403);
+
+    const started = await request(app)
+      .patch(`/api/v1/mes/changeover-runs/${plannedRun.body.runId}/start`)
+      .set("Authorization", bearer(operatorAccessToken))
+      .send({
+        startedAt: new Date(Date.now() - 1000 * 60 * 50).toISOString(),
+        note: "Started by line operator."
+      })
+      .expect(200);
+
+    expect(started.body.status).toBe("in_progress");
+
+    const completed = await request(app)
+      .patch(`/api/v1/mes/changeover-runs/${plannedRun.body.runId}/complete`)
+      .set("Authorization", bearer(operatorAccessToken))
+      .send({
+        endedAt: new Date().toISOString(),
+        note: "Completed after adjustment verification."
+      })
+      .expect(200);
+
+    expect(completed.body.status).toBe("completed");
+    expect(completed.body.actualMinutes).toBeGreaterThanOrEqual(50);
+    expect(completed.body.setupLossMinutes).toBeGreaterThanOrEqual(15);
+
+    const runs = await request(app)
+      .get("/api/v1/mes/changeover-runs")
+      .set("Authorization", bearer(supervisorAccessToken))
+      .query({ line: "Line A" })
+      .expect(200);
+
+    expect(runs.body.items.some((item: { runId: string }) => item.runId === plannedRun.body.runId)).toBe(true);
+    expect(runs.body.summary.completed).toBeGreaterThanOrEqual(1);
+    expect(runs.body.summary.positiveSetupLossMinutes).toBeGreaterThanOrEqual(15);
+  });
+
   it("handles downtime, oee summary, quality checks, and nonconformance resolution", async () => {
     const startedAt = new Date(Date.now() - 1000 * 60 * 25).toISOString();
 

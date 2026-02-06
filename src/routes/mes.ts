@@ -1,5 +1,7 @@
 import {
+  ChangeoverRunStatus,
   IntegrationSyncStatus,
+  MesExceptionStatus,
   NonconformanceStatus,
   Prisma,
   ProductionEventType,
@@ -47,7 +49,11 @@ const workOrderCreateBodySchema = z.object({
   partNumber: z.string().min(1).max(120),
   description: z.string().max(2_000).optional(),
   targetQuantity: z.coerce.number().int().positive(),
+  priority: z.coerce.number().int().min(1).max(5).optional().default(3),
+  plannedDurationMinutes: z.coerce.number().int().min(5).max(1_440).optional(),
   scheduledStartAt: z.coerce.date().optional(),
+  dueAt: z.coerce.date().optional(),
+  schedulerNote: z.string().max(500).optional(),
   operations: z.array(
     z.object({
       sequence: z.coerce.number().int().min(1).max(9_999),
@@ -196,7 +202,11 @@ const dispatchBoardQuerySchema = z.object({
 
 const dispatchScheduleBodySchema = z.object({
   machineId: z.string().min(1).nullable().optional(),
-  scheduledStartAt: z.coerce.date().nullable().optional()
+  scheduledStartAt: z.coerce.date().nullable().optional(),
+  priority: z.coerce.number().int().min(1).max(5).optional(),
+  plannedDurationMinutes: z.coerce.number().int().min(5).max(1_440).nullable().optional(),
+  dueAt: z.coerce.date().nullable().optional(),
+  schedulerNote: z.string().max(500).nullable().optional()
 });
 
 const integrationCreateBodySchema = z.object({
@@ -226,6 +236,96 @@ const integrationReconciliationQuerySchema = z.object({
   windowMinutes: z.coerce.number().int().min(15).max(10_080).default(1_440)
 });
 
+const mesExceptionCreateBodySchema = z.object({
+  line: z.string().min(1),
+  machineId: z.string().min(1).optional(),
+  workOrderId: z.string().min(1).optional(),
+  type: z.string().min(1).max(80),
+  severity: z.enum(["low", "medium", "high", "critical"]).default("medium"),
+  title: z.string().min(1).max(160),
+  description: z.string().max(2_000).optional()
+});
+
+const mesExceptionListQuerySchema = z.object({
+  line: z.string().min(1),
+  status: z.nativeEnum(MesExceptionStatus).optional(),
+  machineId: z.string().min(1).optional(),
+  workOrderId: z.string().min(1).optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50)
+});
+
+const mesExceptionParamsSchema = z.object({
+  exceptionId: z.string().min(1)
+});
+
+const mesExceptionAcknowledgeBodySchema = z.object({
+  acknowledgementNote: z.string().max(500).optional()
+});
+
+const mesExceptionResolveBodySchema = z.object({
+  resolutionNote: z.string().min(1).max(1_000)
+});
+
+const changeoverStandardCreateBodySchema = z.object({
+  line: z.string().min(1),
+  machineId: z.string().min(1).optional(),
+  name: z.string().min(1).max(160),
+  description: z.string().max(1_000).optional(),
+  expectedMinutes: z.coerce.number().int().min(1).max(480),
+  steps: z.array(z.string().min(1).max(240)).max(40).optional()
+});
+
+const changeoverStandardListQuerySchema = z.object({
+  line: z.string().min(1),
+  machineId: z.string().min(1).optional(),
+  active: queryBooleanSchema.optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(100)
+});
+
+const changeoverStandardParamsSchema = z.object({
+  standardId: z.string().min(1)
+});
+
+const changeoverStandardUpdateBodySchema = z.object({
+  name: z.string().min(1).max(160).optional(),
+  description: z.string().max(1_000).nullable().optional(),
+  expectedMinutes: z.coerce.number().int().min(1).max(480).optional(),
+  steps: z.array(z.string().min(1).max(240)).max(40).optional(),
+  active: z.boolean().optional()
+});
+
+const changeoverRunCreateBodySchema = z.object({
+  line: z.string().min(1),
+  machineId: z.string().min(1).optional(),
+  workOrderId: z.string().min(1).optional(),
+  standardId: z.string().min(1).optional(),
+  plannedStartAt: z.coerce.date().optional(),
+  expectedMinutes: z.coerce.number().int().min(1).max(480).optional(),
+  note: z.string().max(1_000).optional()
+});
+
+const changeoverRunListQuerySchema = z.object({
+  line: z.string().min(1),
+  status: z.nativeEnum(ChangeoverRunStatus).optional(),
+  machineId: z.string().min(1).optional(),
+  workOrderId: z.string().min(1).optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(100)
+});
+
+const changeoverRunParamsSchema = z.object({
+  runId: z.string().min(1)
+});
+
+const changeoverRunStartBodySchema = z.object({
+  startedAt: z.coerce.date().optional(),
+  note: z.string().max(1_000).optional()
+});
+
+const changeoverRunCompleteBodySchema = z.object({
+  endedAt: z.coerce.date().optional(),
+  note: z.string().max(1_000).optional()
+});
+
 const validWorkOrderTransitions: Record<WorkOrderStatus, WorkOrderStatus[]> = {
   planned: ["in_progress", "cancelled"],
   in_progress: ["completed", "cancelled"],
@@ -245,6 +345,19 @@ const validNonconformanceTransitions: Record<NonconformanceStatus, Nonconformanc
   contained: ["resolved", "closed"],
   resolved: ["closed"],
   closed: []
+};
+
+const validMesExceptionTransitions: Record<MesExceptionStatus, MesExceptionStatus[]> = {
+  open: ["acknowledged", "resolved"],
+  acknowledged: ["resolved"],
+  resolved: []
+};
+
+const validChangeoverRunTransitions: Record<ChangeoverRunStatus, ChangeoverRunStatus[]> = {
+  planned: ["in_progress", "cancelled"],
+  in_progress: ["completed", "cancelled"],
+  completed: [],
+  cancelled: []
 };
 
 function canTransitionStatus<T extends string>(from: T, to: T, transitions: Record<T, T[]>): boolean {
@@ -295,6 +408,124 @@ async function isUserEligibleForLine(userId: string, line: string): Promise<bool
   });
 }
 
+function deriveScheduledEndAt(
+  scheduledStartAt: Date | null | undefined,
+  plannedDurationMinutes: number | null | undefined
+): Date | null {
+  if (!scheduledStartAt || !plannedDurationMinutes || plannedDurationMinutes <= 0) {
+    return null;
+  }
+
+  return new Date(scheduledStartAt.getTime() + plannedDurationMinutes * 60_000);
+}
+
+function calculateMinutesBetween(startedAt: Date, endedAt: Date): number {
+  return Math.max(0, Math.round((endedAt.getTime() - startedAt.getTime()) / 60_000));
+}
+
+function toInterval(order: {
+  id: string;
+  machineId: string | null;
+  scheduledStartAt: Date | null;
+  scheduledEndAt: Date | null;
+  plannedDurationMinutes: number | null;
+}): { machineId: string; workOrderId: string; startsAt: number; endsAt: number } | null {
+  if (!order.machineId || !order.scheduledStartAt) {
+    return null;
+  }
+
+  const endsAtDate =
+    order.scheduledEndAt ??
+    deriveScheduledEndAt(order.scheduledStartAt, order.plannedDurationMinutes ?? null);
+  if (!endsAtDate) {
+    return null;
+  }
+
+  return {
+    machineId: order.machineId,
+    workOrderId: order.id,
+    startsAt: order.scheduledStartAt.getTime(),
+    endsAt: endsAtDate.getTime()
+  };
+}
+
+function buildScheduleConflictMap(
+  orders: Array<{
+    id: string;
+    machineId: string | null;
+    scheduledStartAt: Date | null;
+    scheduledEndAt: Date | null;
+    plannedDurationMinutes: number | null;
+  }>
+): Map<string, string[]> {
+  const conflicts = new Map<string, Set<string>>();
+  const machineIntervals = new Map<
+    string,
+    Array<{ machineId: string; workOrderId: string; startsAt: number; endsAt: number }>
+  >();
+
+  for (const order of orders) {
+    const interval = toInterval(order);
+    if (!interval) {
+      continue;
+    }
+    const current = machineIntervals.get(interval.machineId) ?? [];
+    current.push(interval);
+    machineIntervals.set(interval.machineId, current);
+  }
+
+  for (const intervals of machineIntervals.values()) {
+    intervals.sort((a, b) => a.startsAt - b.startsAt);
+    for (let i = 0; i < intervals.length; i += 1) {
+      for (let j = i + 1; j < intervals.length; j += 1) {
+        const left = intervals[i];
+        const right = intervals[j];
+        if (right.startsAt >= left.endsAt) {
+          break;
+        }
+
+        if (left.startsAt < right.endsAt && right.startsAt < left.endsAt) {
+          const leftSet = conflicts.get(left.workOrderId) ?? new Set<string>();
+          leftSet.add(right.workOrderId);
+          conflicts.set(left.workOrderId, leftSet);
+
+          const rightSet = conflicts.get(right.workOrderId) ?? new Set<string>();
+          rightSet.add(left.workOrderId);
+          conflicts.set(right.workOrderId, rightSet);
+        }
+      }
+    }
+  }
+
+  return new Map(
+    Array.from(conflicts.entries()).map(([workOrderId, conflictSet]) => [
+      workOrderId,
+      Array.from(conflictSet).sort()
+    ])
+  );
+}
+
+function isLatePlannedWorkOrder(order: {
+  status: WorkOrderStatus;
+  dueAt: Date | null;
+  scheduledStartAt: Date | null;
+}): boolean {
+  if (order.status !== WorkOrderStatus.planned) {
+    return false;
+  }
+
+  const now = Date.now();
+  if (order.dueAt && order.dueAt.getTime() < now) {
+    return true;
+  }
+
+  if (order.scheduledStartAt && order.scheduledStartAt.getTime() < now) {
+    return true;
+  }
+
+  return false;
+}
+
 function mapWorkOrder(order: {
   id: string;
   line: string;
@@ -303,10 +534,15 @@ function mapWorkOrder(order: {
   partNumber: string;
   description: string | null;
   targetQuantity: number;
+  priority: number;
+  plannedDurationMinutes: number | null;
   producedQuantity: number;
   scrapQuantity: number;
   status: WorkOrderStatus;
   scheduledStartAt: Date | null;
+  scheduledEndAt: Date | null;
+  dueAt: Date | null;
+  schedulerNote: string | null;
   startedAt: Date | null;
   completedAt: Date | null;
   createdAt: Date;
@@ -337,10 +573,15 @@ function mapWorkOrder(order: {
     partNumber: order.partNumber,
     description: order.description,
     targetQuantity: order.targetQuantity,
+    priority: order.priority,
+    plannedDurationMinutes: order.plannedDurationMinutes,
     producedQuantity: order.producedQuantity,
     scrapQuantity: order.scrapQuantity,
     status: order.status,
     scheduledStartAt: order.scheduledStartAt,
+    scheduledEndAt: order.scheduledEndAt,
+    dueAt: order.dueAt,
+    schedulerNote: order.schedulerNote,
     startedAt: order.startedAt,
     completedAt: order.completedAt,
     createdAt: order.createdAt,
@@ -360,6 +601,128 @@ function mapWorkOrder(order: {
       createdAt: operation.createdAt,
       updatedAt: operation.updatedAt
     }))
+  };
+}
+
+function mapMesException(item: {
+  id: string;
+  line: string;
+  machineId: string | null;
+  workOrderId: string | null;
+  type: string;
+  severity: string;
+  title: string;
+  description: string | null;
+  status: MesExceptionStatus;
+  acknowledgementNote: string | null;
+  resolutionNote: string | null;
+  acknowledgedAt: Date | null;
+  resolvedAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+  raisedBy: { id: string; displayName: string; email: string };
+  acknowledgedBy: { id: string; displayName: string; email: string } | null;
+  resolvedBy: { id: string; displayName: string; email: string } | null;
+}) {
+  return {
+    exceptionId: item.id,
+    line: item.line,
+    machineId: item.machineId,
+    workOrderId: item.workOrderId,
+    type: item.type,
+    severity: item.severity,
+    title: item.title,
+    description: item.description,
+    status: item.status,
+    acknowledgementNote: item.acknowledgementNote,
+    resolutionNote: item.resolutionNote,
+    acknowledgedAt: item.acknowledgedAt,
+    resolvedAt: item.resolvedAt,
+    createdAt: item.createdAt,
+    updatedAt: item.updatedAt,
+    raisedBy: item.raisedBy,
+    acknowledgedBy: item.acknowledgedBy,
+    resolvedBy: item.resolvedBy
+  };
+}
+
+function mapChangeoverStandard(item: {
+  id: string;
+  line: string;
+  machineId: string | null;
+  name: string;
+  description: string | null;
+  expectedMinutes: number;
+  steps: unknown;
+  active: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+  createdBy: { id: string; displayName: string; email: string };
+}) {
+  const steps = Array.isArray(item.steps)
+    ? item.steps.filter((step): step is string => typeof step === "string")
+    : [];
+
+  return {
+    standardId: item.id,
+    line: item.line,
+    machineId: item.machineId,
+    name: item.name,
+    description: item.description,
+    expectedMinutes: item.expectedMinutes,
+    steps,
+    active: item.active,
+    createdAt: item.createdAt,
+    updatedAt: item.updatedAt,
+    createdBy: item.createdBy
+  };
+}
+
+function mapChangeoverRun(item: {
+  id: string;
+  line: string;
+  machineId: string | null;
+  workOrderId: string | null;
+  standardId: string | null;
+  status: ChangeoverRunStatus;
+  plannedStartAt: Date | null;
+  startedAt: Date | null;
+  endedAt: Date | null;
+  expectedMinutes: number;
+  actualMinutes: number | null;
+  setupLossMinutes: number | null;
+  note: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+  createdBy: { id: string; displayName: string; email: string };
+  closedBy: { id: string; displayName: string; email: string } | null;
+  standard: { id: string; name: string; expectedMinutes: number } | null;
+}) {
+  return {
+    runId: item.id,
+    line: item.line,
+    machineId: item.machineId,
+    workOrderId: item.workOrderId,
+    standardId: item.standardId,
+    status: item.status,
+    plannedStartAt: item.plannedStartAt,
+    startedAt: item.startedAt,
+    endedAt: item.endedAt,
+    expectedMinutes: item.expectedMinutes,
+    actualMinutes: item.actualMinutes,
+    setupLossMinutes: item.setupLossMinutes,
+    note: item.note,
+    createdAt: item.createdAt,
+    updatedAt: item.updatedAt,
+    createdBy: item.createdBy,
+    closedBy: item.closedBy,
+    standard: item.standard
+      ? {
+          standardId: item.standard.id,
+          name: item.standard.name,
+          expectedMinutes: item.standard.expectedMinutes
+        }
+      : null
   };
 }
 
@@ -420,7 +783,12 @@ mesRouter.post("/mes/work-orders", requirePermission("mes:plan"), async (req, re
           partNumber: body.partNumber.trim(),
           description: body.description?.trim(),
           targetQuantity: body.targetQuantity,
+          priority: body.priority,
+          plannedDurationMinutes: body.plannedDurationMinutes,
           scheduledStartAt: body.scheduledStartAt,
+          scheduledEndAt: deriveScheduledEndAt(body.scheduledStartAt, body.plannedDurationMinutes),
+          dueAt: body.dueAt,
+          schedulerNote: body.schedulerNote?.trim() || null,
           createdByUserId: auth.user.id,
           operations: {
             create: body.operations.map((operation) => ({
@@ -485,6 +853,9 @@ mesRouter.post("/mes/work-orders", requirePermission("mes:plan"), async (req, re
           machineId: workOrder.machineId,
           orderCode: workOrder.orderCode,
           targetQuantity: workOrder.targetQuantity,
+          priority: workOrder.priority,
+          plannedDurationMinutes: workOrder.plannedDurationMinutes,
+          dueAt: workOrder.dueAt,
           operationCount: workOrder.operations.length
         }
       });
@@ -515,6 +886,8 @@ mesRouter.get("/mes/work-orders", requirePermission("mes:read"), async (req, res
       },
       orderBy: [
         { status: "asc" },
+        { priority: "desc" },
+        { dueAt: "asc" },
         { scheduledStartAt: "asc" },
         { createdAt: "desc" }
       ],
@@ -1809,6 +2182,824 @@ mesRouter.patch("/mes/nonconformances/:nonconformanceId/status", requirePermissi
   }
 });
 
+mesRouter.post("/mes/exceptions", requirePermission("mes:execute"), async (req, res, next) => {
+  try {
+    const auth = requireAuthContext(req);
+    const body = mesExceptionCreateBodySchema.parse(req.body);
+    assertLineScope(req, body.line);
+
+    if (body.machineId) {
+      await assertMachineMatchesLine(body.machineId, body.line);
+    }
+
+    if (body.workOrderId) {
+      const workOrder = await prisma.workOrder.findUnique({
+        where: { id: body.workOrderId },
+        select: {
+          line: true
+        }
+      });
+      if (!workOrder) {
+        throw new AppError(404, "WORK_ORDER_NOT_FOUND", `Work order ${body.workOrderId} not found`);
+      }
+      if (workOrder.line !== body.line) {
+        throw new AppError(409, "WORK_ORDER_LINE_MISMATCH", `Work order ${body.workOrderId} is assigned to ${workOrder.line}, not ${body.line}`);
+      }
+    }
+
+    const created = await prisma.$transaction(async (tx) => {
+      const mesException = await tx.mesException.create({
+        data: {
+          line: body.line,
+          machineId: body.machineId,
+          workOrderId: body.workOrderId,
+          type: body.type.trim().toLowerCase(),
+          severity: body.severity,
+          title: body.title.trim(),
+          description: body.description?.trim(),
+          raisedByUserId: auth.user.id
+        },
+        include: {
+          raisedBy: {
+            select: {
+              id: true,
+              displayName: true,
+              email: true
+            }
+          },
+          acknowledgedBy: {
+            select: {
+              id: true,
+              displayName: true,
+              email: true
+            }
+          },
+          resolvedBy: {
+            select: {
+              id: true,
+              displayName: true,
+              email: true
+            }
+          }
+        }
+      });
+
+      await createAuditEvent(tx, {
+        actorUserId: auth.user.id,
+        action: "mes.exception_created",
+        entityType: "mes_exception",
+        entityId: mesException.id,
+        metadata: {
+          line: mesException.line,
+          machineId: mesException.machineId,
+          workOrderId: mesException.workOrderId,
+          type: mesException.type,
+          severity: mesException.severity
+        }
+      });
+
+      return mesException;
+    });
+
+    res.status(201).json(mapMesException(created));
+  } catch (error) {
+    next(error);
+  }
+});
+
+mesRouter.get("/mes/exceptions", requirePermission("mes:read"), async (req, res, next) => {
+  try {
+    const query = mesExceptionListQuerySchema.parse(req.query);
+    assertLineScope(req, query.line);
+
+    if (query.machineId) {
+      await assertMachineMatchesLine(query.machineId, query.line);
+    }
+
+    const items = await prisma.mesException.findMany({
+      where: {
+        line: query.line,
+        status: query.status,
+        machineId: query.machineId,
+        workOrderId: query.workOrderId
+      },
+      orderBy: {
+        createdAt: "desc"
+      },
+      take: query.limit,
+      include: {
+        raisedBy: {
+          select: {
+            id: true,
+            displayName: true,
+            email: true
+          }
+        },
+        acknowledgedBy: {
+          select: {
+            id: true,
+            displayName: true,
+            email: true
+          }
+        },
+        resolvedBy: {
+          select: {
+            id: true,
+            displayName: true,
+            email: true
+          }
+        }
+      }
+    });
+
+    res.status(200).json({
+      items: items.map(mapMesException)
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+mesRouter.patch("/mes/exceptions/:exceptionId/acknowledge", requirePermission("mes:execute"), async (req, res, next) => {
+  try {
+    const auth = requireAuthContext(req);
+    const { exceptionId } = mesExceptionParamsSchema.parse(req.params);
+    const body = mesExceptionAcknowledgeBodySchema.parse(req.body);
+
+    const existing = await prisma.mesException.findUnique({
+      where: { id: exceptionId }
+    });
+
+    if (!existing) {
+      throw new AppError(404, "MES_EXCEPTION_NOT_FOUND", `MES exception ${exceptionId} not found`);
+    }
+
+    assertLineScope(req, existing.line);
+
+    if (!canTransitionStatus(existing.status, MesExceptionStatus.acknowledged, validMesExceptionTransitions)) {
+      throw new AppError(409, "INVALID_MES_EXCEPTION_STATUS_TRANSITION", `Cannot transition ${existing.status} -> acknowledged`);
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const next = await tx.mesException.update({
+        where: { id: existing.id },
+        data: {
+          status: MesExceptionStatus.acknowledged,
+          acknowledgedAt: new Date(),
+          acknowledgedByUserId: auth.user.id,
+          acknowledgementNote:
+            body.acknowledgementNote === undefined
+              ? existing.acknowledgementNote
+              : (body.acknowledgementNote.trim() || null)
+        },
+        include: {
+          raisedBy: {
+            select: {
+              id: true,
+              displayName: true,
+              email: true
+            }
+          },
+          acknowledgedBy: {
+            select: {
+              id: true,
+              displayName: true,
+              email: true
+            }
+          },
+          resolvedBy: {
+            select: {
+              id: true,
+              displayName: true,
+              email: true
+            }
+          }
+        }
+      });
+
+      await createAuditEvent(tx, {
+        actorUserId: auth.user.id,
+        action: "mes.exception_acknowledged",
+        entityType: "mes_exception",
+        entityId: next.id,
+        metadata: {
+          fromStatus: existing.status,
+          toStatus: next.status,
+          acknowledgementNote: next.acknowledgementNote
+        }
+      });
+
+      return next;
+    });
+
+    res.status(200).json(mapMesException(updated));
+  } catch (error) {
+    next(error);
+  }
+});
+
+mesRouter.patch("/mes/exceptions/:exceptionId/resolve", requirePermission("mes:manage"), async (req, res, next) => {
+  try {
+    const auth = requireAuthContext(req);
+    const { exceptionId } = mesExceptionParamsSchema.parse(req.params);
+    const body = mesExceptionResolveBodySchema.parse(req.body);
+
+    const existing = await prisma.mesException.findUnique({
+      where: { id: exceptionId }
+    });
+
+    if (!existing) {
+      throw new AppError(404, "MES_EXCEPTION_NOT_FOUND", `MES exception ${exceptionId} not found`);
+    }
+
+    assertLineScope(req, existing.line);
+
+    if (!canTransitionStatus(existing.status, MesExceptionStatus.resolved, validMesExceptionTransitions)) {
+      throw new AppError(409, "INVALID_MES_EXCEPTION_STATUS_TRANSITION", `Cannot transition ${existing.status} -> resolved`);
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const next = await tx.mesException.update({
+        where: { id: existing.id },
+        data: {
+          status: MesExceptionStatus.resolved,
+          resolvedAt: new Date(),
+          resolvedByUserId: auth.user.id,
+          resolutionNote: body.resolutionNote.trim()
+        },
+        include: {
+          raisedBy: {
+            select: {
+              id: true,
+              displayName: true,
+              email: true
+            }
+          },
+          acknowledgedBy: {
+            select: {
+              id: true,
+              displayName: true,
+              email: true
+            }
+          },
+          resolvedBy: {
+            select: {
+              id: true,
+              displayName: true,
+              email: true
+            }
+          }
+        }
+      });
+
+      await createAuditEvent(tx, {
+        actorUserId: auth.user.id,
+        action: "mes.exception_resolved",
+        entityType: "mes_exception",
+        entityId: next.id,
+        metadata: {
+          fromStatus: existing.status,
+          toStatus: next.status,
+          resolutionNote: next.resolutionNote
+        }
+      });
+
+      return next;
+    });
+
+    res.status(200).json(mapMesException(updated));
+  } catch (error) {
+    next(error);
+  }
+});
+
+mesRouter.post("/mes/changeover-standards", requirePermission("mes:plan"), async (req, res, next) => {
+  try {
+    const auth = requireAuthContext(req);
+    const body = changeoverStandardCreateBodySchema.parse(req.body);
+    assertLineScope(req, body.line);
+
+    if (body.machineId) {
+      await assertMachineMatchesLine(body.machineId, body.line);
+    }
+
+    const created = await prisma.$transaction(async (tx) => {
+      const standard = await tx.changeoverStandard.create({
+        data: {
+          line: body.line,
+          machineId: body.machineId,
+          name: body.name.trim(),
+          description: body.description?.trim(),
+          expectedMinutes: body.expectedMinutes,
+          steps: body.steps ? (body.steps as Prisma.InputJsonValue) : undefined,
+          active: true,
+          createdByUserId: auth.user.id
+        },
+        include: {
+          createdBy: {
+            select: {
+              id: true,
+              displayName: true,
+              email: true
+            }
+          }
+        }
+      });
+
+      await createAuditEvent(tx, {
+        actorUserId: auth.user.id,
+        action: "mes.changeover_standard_created",
+        entityType: "changeover_standard",
+        entityId: standard.id,
+        metadata: {
+          line: standard.line,
+          machineId: standard.machineId,
+          expectedMinutes: standard.expectedMinutes
+        }
+      });
+
+      return standard;
+    });
+
+    res.status(201).json(mapChangeoverStandard(created));
+  } catch (error) {
+    next(error);
+  }
+});
+
+mesRouter.get("/mes/changeover-standards", requirePermission("mes:read"), async (req, res, next) => {
+  try {
+    const query = changeoverStandardListQuerySchema.parse(req.query);
+    assertLineScope(req, query.line);
+
+    if (query.machineId) {
+      await assertMachineMatchesLine(query.machineId, query.line);
+    }
+
+    const items = await prisma.changeoverStandard.findMany({
+      where: {
+        line: query.line,
+        machineId: query.machineId,
+        active: query.active
+      },
+      orderBy: [{ active: "desc" }, { expectedMinutes: "asc" }, { createdAt: "desc" }],
+      take: query.limit,
+      include: {
+        createdBy: {
+          select: {
+            id: true,
+            displayName: true,
+            email: true
+          }
+        }
+      }
+    });
+
+    res.status(200).json({
+      items: items.map(mapChangeoverStandard)
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+mesRouter.patch("/mes/changeover-standards/:standardId", requirePermission("mes:plan"), async (req, res, next) => {
+  try {
+    const auth = requireAuthContext(req);
+    const { standardId } = changeoverStandardParamsSchema.parse(req.params);
+    const body = changeoverStandardUpdateBodySchema.parse(req.body);
+
+    const existing = await prisma.changeoverStandard.findUnique({
+      where: { id: standardId },
+      include: {
+        createdBy: {
+          select: {
+            id: true,
+            displayName: true,
+            email: true
+          }
+        }
+      }
+    });
+
+    if (!existing) {
+      throw new AppError(404, "CHANGEOVER_STANDARD_NOT_FOUND", `Changeover standard ${standardId} not found`);
+    }
+
+    assertLineScope(req, existing.line);
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const next = await tx.changeoverStandard.update({
+        where: { id: existing.id },
+        data: {
+          name: body.name === undefined ? undefined : body.name.trim(),
+          description:
+            body.description === undefined
+              ? undefined
+              : (body.description?.trim() || null),
+          expectedMinutes: body.expectedMinutes,
+          steps: body.steps === undefined ? undefined : (body.steps as Prisma.InputJsonValue),
+          active: body.active
+        },
+        include: {
+          createdBy: {
+            select: {
+              id: true,
+              displayName: true,
+              email: true
+            }
+          }
+        }
+      });
+
+      await createAuditEvent(tx, {
+        actorUserId: auth.user.id,
+        action: "mes.changeover_standard_updated",
+        entityType: "changeover_standard",
+        entityId: next.id,
+        metadata: {
+          name: next.name,
+          expectedMinutes: next.expectedMinutes,
+          active: next.active
+        }
+      });
+
+      return next;
+    });
+
+    res.status(200).json(mapChangeoverStandard(updated));
+  } catch (error) {
+    next(error);
+  }
+});
+
+mesRouter.post("/mes/changeover-runs", requirePermission("mes:plan"), async (req, res, next) => {
+  try {
+    const auth = requireAuthContext(req);
+    const body = changeoverRunCreateBodySchema.parse(req.body);
+    assertLineScope(req, body.line);
+
+    if (body.machineId) {
+      await assertMachineMatchesLine(body.machineId, body.line);
+    }
+
+    const [workOrder, standard] = await Promise.all([
+      body.workOrderId
+        ? prisma.workOrder.findUnique({
+            where: { id: body.workOrderId },
+            select: {
+              id: true,
+              line: true,
+              machineId: true
+            }
+          })
+        : Promise.resolve(null),
+      body.standardId
+        ? prisma.changeoverStandard.findUnique({
+            where: { id: body.standardId },
+            select: {
+              id: true,
+              line: true,
+              machineId: true,
+              expectedMinutes: true
+            }
+          })
+        : Promise.resolve(null)
+    ]);
+
+    if (body.workOrderId && !workOrder) {
+      throw new AppError(404, "WORK_ORDER_NOT_FOUND", `Work order ${body.workOrderId} not found`);
+    }
+
+    if (workOrder && workOrder.line !== body.line) {
+      throw new AppError(409, "WORK_ORDER_LINE_MISMATCH", `Work order ${workOrder.id} is assigned to ${workOrder.line}, not ${body.line}`);
+    }
+
+    if (body.standardId && !standard) {
+      throw new AppError(404, "CHANGEOVER_STANDARD_NOT_FOUND", `Changeover standard ${body.standardId} not found`);
+    }
+
+    if (standard && standard.line !== body.line) {
+      throw new AppError(409, "CHANGEOVER_STANDARD_LINE_MISMATCH", `Standard ${standard.id} is assigned to ${standard.line}, not ${body.line}`);
+    }
+
+    const expectedMinutes = body.expectedMinutes ?? standard?.expectedMinutes;
+    if (!expectedMinutes) {
+      throw new AppError(422, "VALIDATION_ERROR", "expectedMinutes is required when no standard is provided");
+    }
+
+    const machineId = body.machineId ?? workOrder?.machineId ?? standard?.machineId ?? undefined;
+    if (machineId) {
+      await assertMachineMatchesLine(machineId, body.line);
+    }
+
+    const created = await prisma.$transaction(async (tx) => {
+      const run = await tx.changeoverRun.create({
+        data: {
+          line: body.line,
+          machineId,
+          workOrderId: body.workOrderId,
+          standardId: body.standardId,
+          status: ChangeoverRunStatus.planned,
+          plannedStartAt: body.plannedStartAt,
+          expectedMinutes,
+          note: body.note?.trim(),
+          createdByUserId: auth.user.id
+        },
+        include: {
+          createdBy: {
+            select: {
+              id: true,
+              displayName: true,
+              email: true
+            }
+          },
+          closedBy: {
+            select: {
+              id: true,
+              displayName: true,
+              email: true
+            }
+          },
+          standard: {
+            select: {
+              id: true,
+              name: true,
+              expectedMinutes: true
+            }
+          }
+        }
+      });
+
+      await createAuditEvent(tx, {
+        actorUserId: auth.user.id,
+        action: "mes.changeover_run_planned",
+        entityType: "changeover_run",
+        entityId: run.id,
+        metadata: {
+          line: run.line,
+          machineId: run.machineId,
+          workOrderId: run.workOrderId,
+          standardId: run.standardId,
+          expectedMinutes: run.expectedMinutes
+        }
+      });
+
+      return run;
+    });
+
+    res.status(201).json(mapChangeoverRun(created));
+  } catch (error) {
+    next(error);
+  }
+});
+
+mesRouter.get("/mes/changeover-runs", requirePermission("mes:read"), async (req, res, next) => {
+  try {
+    const query = changeoverRunListQuerySchema.parse(req.query);
+    assertLineScope(req, query.line);
+
+    if (query.machineId) {
+      await assertMachineMatchesLine(query.machineId, query.line);
+    }
+
+    const items = await prisma.changeoverRun.findMany({
+      where: {
+        line: query.line,
+        status: query.status,
+        machineId: query.machineId,
+        workOrderId: query.workOrderId
+      },
+      orderBy: [{ status: "asc" }, { plannedStartAt: "asc" }, { createdAt: "desc" }],
+      take: query.limit,
+      include: {
+        createdBy: {
+          select: {
+            id: true,
+            displayName: true,
+            email: true
+          }
+        },
+        closedBy: {
+          select: {
+            id: true,
+            displayName: true,
+            email: true
+          }
+        },
+        standard: {
+          select: {
+            id: true,
+            name: true,
+            expectedMinutes: true
+          }
+        }
+      }
+    });
+
+    const summary = items.reduce(
+      (acc, item) => {
+        if (item.status === ChangeoverRunStatus.planned) {
+          acc.planned += 1;
+        } else if (item.status === ChangeoverRunStatus.in_progress) {
+          acc.inProgress += 1;
+        } else if (item.status === ChangeoverRunStatus.completed) {
+          acc.completed += 1;
+        } else if (item.status === ChangeoverRunStatus.cancelled) {
+          acc.cancelled += 1;
+        }
+
+        if (item.setupLossMinutes !== null) {
+          acc.totalSetupLossMinutes += item.setupLossMinutes;
+          if (item.setupLossMinutes > 0) {
+            acc.positiveSetupLossMinutes += item.setupLossMinutes;
+          }
+        }
+
+        return acc;
+      },
+      {
+        planned: 0,
+        inProgress: 0,
+        completed: 0,
+        cancelled: 0,
+        totalSetupLossMinutes: 0,
+        positiveSetupLossMinutes: 0
+      }
+    );
+
+    res.status(200).json({
+      summary,
+      items: items.map(mapChangeoverRun)
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+mesRouter.patch("/mes/changeover-runs/:runId/start", requirePermission("mes:execute"), async (req, res, next) => {
+  try {
+    const auth = requireAuthContext(req);
+    const { runId } = changeoverRunParamsSchema.parse(req.params);
+    const body = changeoverRunStartBodySchema.parse(req.body);
+
+    const existing = await prisma.changeoverRun.findUnique({
+      where: { id: runId }
+    });
+
+    if (!existing) {
+      throw new AppError(404, "CHANGEOVER_RUN_NOT_FOUND", `Changeover run ${runId} not found`);
+    }
+
+    assertLineScope(req, existing.line);
+
+    if (!canTransitionStatus(existing.status, ChangeoverRunStatus.in_progress, validChangeoverRunTransitions)) {
+      throw new AppError(409, "INVALID_CHANGEOVER_RUN_STATUS_TRANSITION", `Cannot transition ${existing.status} -> in_progress`);
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const next = await tx.changeoverRun.update({
+        where: { id: existing.id },
+        data: {
+          status: ChangeoverRunStatus.in_progress,
+          startedAt: existing.startedAt ?? body.startedAt ?? new Date(),
+          note: body.note === undefined ? existing.note : (body.note.trim() || null)
+        },
+        include: {
+          createdBy: {
+            select: {
+              id: true,
+              displayName: true,
+              email: true
+            }
+          },
+          closedBy: {
+            select: {
+              id: true,
+              displayName: true,
+              email: true
+            }
+          },
+          standard: {
+            select: {
+              id: true,
+              name: true,
+              expectedMinutes: true
+            }
+          }
+        }
+      });
+
+      await createAuditEvent(tx, {
+        actorUserId: auth.user.id,
+        action: "mes.changeover_run_started",
+        entityType: "changeover_run",
+        entityId: next.id,
+        metadata: {
+          fromStatus: existing.status,
+          toStatus: next.status,
+          startedAt: next.startedAt
+        }
+      });
+
+      return next;
+    });
+
+    res.status(200).json(mapChangeoverRun(updated));
+  } catch (error) {
+    next(error);
+  }
+});
+
+mesRouter.patch("/mes/changeover-runs/:runId/complete", requirePermission("mes:execute"), async (req, res, next) => {
+  try {
+    const auth = requireAuthContext(req);
+    const { runId } = changeoverRunParamsSchema.parse(req.params);
+    const body = changeoverRunCompleteBodySchema.parse(req.body);
+
+    const existing = await prisma.changeoverRun.findUnique({
+      where: { id: runId }
+    });
+
+    if (!existing) {
+      throw new AppError(404, "CHANGEOVER_RUN_NOT_FOUND", `Changeover run ${runId} not found`);
+    }
+
+    assertLineScope(req, existing.line);
+
+    if (!canTransitionStatus(existing.status, ChangeoverRunStatus.completed, validChangeoverRunTransitions)) {
+      throw new AppError(409, "INVALID_CHANGEOVER_RUN_STATUS_TRANSITION", `Cannot transition ${existing.status} -> completed`);
+    }
+
+    const startedAt = existing.startedAt ?? new Date();
+    const endedAt = body.endedAt ?? new Date();
+    if (endedAt.getTime() < startedAt.getTime()) {
+      throw new AppError(409, "INVALID_CHANGEOVER_TIMESTAMPS", "endedAt cannot be earlier than startedAt");
+    }
+
+    const actualMinutes = calculateMinutesBetween(startedAt, endedAt);
+    const setupLossMinutes = actualMinutes - existing.expectedMinutes;
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const next = await tx.changeoverRun.update({
+        where: { id: existing.id },
+        data: {
+          status: ChangeoverRunStatus.completed,
+          startedAt,
+          endedAt,
+          actualMinutes,
+          setupLossMinutes,
+          note: body.note === undefined ? existing.note : (body.note.trim() || null),
+          closedByUserId: auth.user.id
+        },
+        include: {
+          createdBy: {
+            select: {
+              id: true,
+              displayName: true,
+              email: true
+            }
+          },
+          closedBy: {
+            select: {
+              id: true,
+              displayName: true,
+              email: true
+            }
+          },
+          standard: {
+            select: {
+              id: true,
+              name: true,
+              expectedMinutes: true
+            }
+          }
+        }
+      });
+
+      await createAuditEvent(tx, {
+        actorUserId: auth.user.id,
+        action: "mes.changeover_run_completed",
+        entityType: "changeover_run",
+        entityId: next.id,
+        metadata: {
+          fromStatus: existing.status,
+          toStatus: next.status,
+          expectedMinutes: next.expectedMinutes,
+          actualMinutes: next.actualMinutes,
+          setupLossMinutes: next.setupLossMinutes
+        }
+      });
+
+      return next;
+    });
+
+    res.status(200).json(mapChangeoverRun(updated));
+  } catch (error) {
+    next(error);
+  }
+});
+
 mesRouter.post("/mes/material-lots", requirePermission("mes:manage"), async (req, res, next) => {
   try {
     const auth = requireAuthContext(req);
@@ -2135,6 +3326,8 @@ mesRouter.get("/mes/dispatch/board", requirePermission("mes:read"), async (req, 
       },
       orderBy: [
         { status: "asc" },
+        { priority: "desc" },
+        { dueAt: "asc" },
         { scheduledStartAt: "asc" },
         { createdAt: "desc" }
       ],
@@ -2183,6 +3376,16 @@ mesRouter.get("/mes/dispatch/board", requirePermission("mes:read"), async (req, 
       }
     });
 
+    const conflictMap = buildScheduleConflictMap(items);
+    const openExceptions = await prisma.mesException.count({
+      where: {
+        line: query.line,
+        status: {
+          in: [MesExceptionStatus.open, MesExceptionStatus.acknowledged]
+        }
+      }
+    });
+
     const summary = items.reduce(
       (acc, item) => {
         if (item.status === WorkOrderStatus.planned) {
@@ -2194,6 +3397,9 @@ mesRouter.get("/mes/dispatch/board", requirePermission("mes:read"), async (req, 
         } else if (item.status === WorkOrderStatus.cancelled) {
           acc.cancelled += 1;
         }
+        if (isLatePlannedWorkOrder(item)) {
+          acc.latePlanned += 1;
+        }
         acc.totalTarget += item.targetQuantity;
         acc.totalProduced += item.producedQuantity;
         return acc;
@@ -2203,6 +3409,9 @@ mesRouter.get("/mes/dispatch/board", requirePermission("mes:read"), async (req, 
         inProgress: 0,
         completed: 0,
         cancelled: 0,
+        latePlanned: 0,
+        conflicted: conflictMap.size,
+        openExceptions,
         totalTarget: 0,
         totalProduced: 0
       }
@@ -2211,7 +3420,11 @@ mesRouter.get("/mes/dispatch/board", requirePermission("mes:read"), async (req, 
     res.status(200).json({
       line: query.line,
       summary,
-      items: items.map(mapWorkOrder)
+      items: items.map((item) => ({
+        ...mapWorkOrder(item),
+        isLate: isLatePlannedWorkOrder(item),
+        conflictWorkOrderIds: conflictMap.get(item.id) ?? []
+      }))
     });
   } catch (error) {
     next(error);
@@ -2281,12 +3494,28 @@ mesRouter.patch("/mes/dispatch/work-orders/:workOrderId/schedule", requirePermis
       await assertMachineMatchesLine(machineId, existing.line);
     }
 
+    const nextScheduledStartAt =
+      body.scheduledStartAt === undefined ? existing.scheduledStartAt : body.scheduledStartAt;
+    const nextPlannedDurationMinutes =
+      body.plannedDurationMinutes === undefined
+        ? existing.plannedDurationMinutes
+        : body.plannedDurationMinutes;
+
     const updated = await prisma.$transaction(async (tx) => {
       const next = await tx.workOrder.update({
         where: { id: existing.id },
         data: {
           machineId,
-          scheduledStartAt: body.scheduledStartAt === undefined ? undefined : body.scheduledStartAt
+          priority: body.priority === undefined ? undefined : body.priority,
+          plannedDurationMinutes:
+            body.plannedDurationMinutes === undefined ? undefined : body.plannedDurationMinutes,
+          scheduledStartAt: body.scheduledStartAt === undefined ? undefined : body.scheduledStartAt,
+          scheduledEndAt: deriveScheduledEndAt(nextScheduledStartAt, nextPlannedDurationMinutes),
+          dueAt: body.dueAt === undefined ? undefined : body.dueAt,
+          schedulerNote:
+            body.schedulerNote === undefined
+              ? undefined
+              : (body.schedulerNote?.trim() || null)
         },
         include: {
           machine: {
@@ -2339,7 +3568,11 @@ mesRouter.patch("/mes/dispatch/work-orders/:workOrderId/schedule", requirePermis
         entityId: next.id,
         metadata: {
           machineId: next.machineId,
-          scheduledStartAt: next.scheduledStartAt
+          priority: next.priority,
+          plannedDurationMinutes: next.plannedDurationMinutes,
+          scheduledStartAt: next.scheduledStartAt,
+          scheduledEndAt: next.scheduledEndAt,
+          dueAt: next.dueAt
         }
       });
 

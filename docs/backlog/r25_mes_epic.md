@@ -22,3 +22,4 @@ Use this tracker for the full in-app MES scope (scope expansion beyond R2 adapte
 ## Boundary
 - `R2-004` remains a read-only KPI adapter + dashboard slice.
 - `R2.5` is the full MES product scope inside this app.
+- Enterprise-forward usability hardening beyond R2.5 is tracked in `docs/backlog/r27_mes_enterprise_nice_to_haves.md`.

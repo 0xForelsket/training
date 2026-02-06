@@ -16,6 +16,8 @@ test("mes control deck loads kpi cards and applies machine filter", async ({ pag
   await expect(page.getByRole("heading", { name: "MES Control Deck" })).toBeVisible();
   await expect(page.getByText("KPI Filter Window", { exact: true })).toBeVisible();
   await expect(page.getByText("Throughput", { exact: true })).toBeVisible();
+  await expect(page.getByText("Late Planned", { exact: true })).toBeVisible();
+  await expect(page.getByText("Exception Inbox", { exact: true })).toBeVisible();
 
   await page.locator("#mes-machine-filter").fill("M-100");
   await page.locator("#mes-window-filter").fill("30");

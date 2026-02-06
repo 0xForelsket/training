@@ -11,6 +11,7 @@ import {
   Play,
   RefreshCw,
   SignalHigh,
+  ShieldAlert,
   TrendingDown,
   TrendingUp
 } from "lucide-react";
@@ -26,6 +27,9 @@ import {
 import { hasAnySessionPermission, hasSessionPermission } from "@/lib/permissions";
 import type {
   MesDispatchBoardResponse,
+  MesExceptionCreateResponse,
+  MesExceptionListResponse,
+  MesExceptionUpdateResponse,
   MesKpiItem,
   MesKpiSnapshotResponse,
   MesWorkOrderCreateResponse,
@@ -45,6 +49,7 @@ import {
   SelectValue
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Textarea } from "@/components/ui/textarea";
 
 function getLineScopes(scopes: Array<{ scopeType: string; scopeValue: string }> | undefined): string[] {
   if (!scopes) {
@@ -97,6 +102,16 @@ function workOrderStatusBadgeClass(status: string): string {
   return "border-red-300 bg-red-50 text-red-700";
 }
 
+function exceptionStatusBadgeClass(status: string): string {
+  if (status === "open") {
+    return "border-red-300 bg-red-50 text-red-700";
+  }
+  if (status === "acknowledged") {
+    return "border-amber-300 bg-amber-50 text-amber-700";
+  }
+  return "border-emerald-300 bg-emerald-50 text-emerald-700";
+}
+
 function progressClass(status: MesKpiItem["status"]): string {
   if (status === "on_track") {
     return "bg-emerald-500";
@@ -127,6 +142,7 @@ export function MesPage(): ReactElement {
 
   const canPlan = useMemo(() => hasSessionPermission(session, "mes:plan"), [session]);
   const canExecute = useMemo(() => hasSessionPermission(session, "mes:execute"), [session]);
+  const canManage = useMemo(() => hasSessionPermission(session, "mes:manage"), [session]);
   const canUseTablet = useMemo(
     () => hasAnySessionPermission(session, ["mes:execute", "mes:manage"]),
     [session]
@@ -141,10 +157,26 @@ export function MesPage(): ReactElement {
   const [newOrderCode, setNewOrderCode] = useState("");
   const [newPartNumber, setNewPartNumber] = useState("");
   const [newTargetQuantity, setNewTargetQuantity] = useState("120");
+  const [newPriority, setNewPriority] = useState("3");
+  const [newDurationMinutes, setNewDurationMinutes] = useState("120");
+  const [newDueAt, setNewDueAt] = useState("");
+  const [newSchedulerNote, setNewSchedulerNote] = useState("");
   const [newMachineId, setNewMachineId] = useState("M-100");
 
   const [completionCredentials, setCompletionCredentials] = useState<Record<string, string>>({});
   const [scheduleDrafts, setScheduleDrafts] = useState<Record<string, string>>({});
+  const [durationDrafts, setDurationDrafts] = useState<Record<string, string>>({});
+  const [dueAtDrafts, setDueAtDrafts] = useState<Record<string, string>>({});
+  const [priorityDrafts, setPriorityDrafts] = useState<Record<string, string>>({});
+  const [scheduleNoteDrafts, setScheduleNoteDrafts] = useState<Record<string, string>>({});
+
+  const [exceptionType, setExceptionType] = useState("schedule");
+  const [exceptionSeverity, setExceptionSeverity] = useState("medium");
+  const [exceptionTitle, setExceptionTitle] = useState("");
+  const [exceptionDescription, setExceptionDescription] = useState("");
+  const [exceptionWorkOrderId, setExceptionWorkOrderId] = useState("");
+  const [ackNoteByException, setAckNoteByException] = useState<Record<string, string>>({});
+  const [resolveNoteByException, setResolveNoteByException] = useState<Record<string, string>>({});
 
   const snapshotQuery = useQuery({
     queryKey: ["mes-kpi", selectedLine, machineFilter, windowMinutes],
@@ -174,10 +206,28 @@ export function MesPage(): ReactElement {
     }
   });
 
+  const exceptionsQuery = useQuery({
+    queryKey: ["mes-exceptions", selectedLine],
+    enabled: selectedLine.length > 0,
+    queryFn: () => {
+      const params = new URLSearchParams({
+        line: selectedLine,
+        limit: "25"
+      });
+      return apiFetch<MesExceptionListResponse>(`/mes/exceptions?${params.toString()}`);
+    }
+  });
+
   const createOrderMutation = useMutation({
     mutationFn: () => {
       const parsedTarget = Number.parseInt(newTargetQuantity, 10);
       const targetQuantity = Number.isFinite(parsedTarget) ? Math.max(1, parsedTarget) : 1;
+      const parsedPriority = Number.parseInt(newPriority, 10);
+      const priority = Number.isFinite(parsedPriority) ? Math.min(5, Math.max(1, parsedPriority)) : 3;
+      const parsedDuration = Number.parseInt(newDurationMinutes, 10);
+      const plannedDurationMinutes = Number.isFinite(parsedDuration)
+        ? Math.min(1_440, Math.max(5, parsedDuration))
+        : undefined;
       return apiFetch<MesWorkOrderCreateResponse>("/mes/work-orders", {
         method: "POST",
         body: {
@@ -186,6 +236,10 @@ export function MesPage(): ReactElement {
           orderCode: newOrderCode.trim(),
           partNumber: newPartNumber.trim(),
           targetQuantity,
+          priority,
+          plannedDurationMinutes,
+          dueAt: newDueAt ? new Date(newDueAt).toISOString() : undefined,
+          schedulerNote: newSchedulerNote.trim() || undefined,
           operations: [
             {
               sequence: 10,
@@ -208,6 +262,10 @@ export function MesPage(): ReactElement {
       setNewOrderCode("");
       setNewPartNumber("");
       setNewTargetQuantity("120");
+      setNewPriority("3");
+      setNewDurationMinutes("120");
+      setNewDueAt("");
+      setNewSchedulerNote("");
       void queryClient.invalidateQueries({ queryKey: ["mes-dispatch-board", selectedLine] });
     },
     onError: (error) => {
@@ -245,13 +303,34 @@ export function MesPage(): ReactElement {
   });
 
   const scheduleMutation = useMutation({
-    mutationFn: (payload: { workOrderId: string; scheduledStartAt: string }) =>
-      apiFetch<MesWorkOrderStatusUpdateResponse>(`/mes/dispatch/work-orders/${payload.workOrderId}/schedule`, {
+    mutationFn: (payload: {
+      workOrderId: string;
+      scheduledStartAt: string;
+      plannedDurationMinutes: string;
+      dueAt: string;
+      priority: string;
+      schedulerNote: string;
+    }) => {
+      const parsedDuration = Number.parseInt(payload.plannedDurationMinutes, 10);
+      const normalizedDuration = Number.isFinite(parsedDuration)
+        ? Math.max(5, Math.min(1_440, parsedDuration))
+        : null;
+      const parsedPriority = Number.parseInt(payload.priority, 10);
+      const normalizedPriority = Number.isFinite(parsedPriority)
+        ? Math.max(1, Math.min(5, parsedPriority))
+        : undefined;
+
+      return apiFetch<MesWorkOrderStatusUpdateResponse>(`/mes/dispatch/work-orders/${payload.workOrderId}/schedule`, {
         method: "PATCH",
         body: {
-          scheduledStartAt: payload.scheduledStartAt ? new Date(payload.scheduledStartAt).toISOString() : null
+          scheduledStartAt: payload.scheduledStartAt ? new Date(payload.scheduledStartAt).toISOString() : null,
+          plannedDurationMinutes: payload.plannedDurationMinutes ? normalizedDuration : null,
+          dueAt: payload.dueAt ? new Date(payload.dueAt).toISOString() : null,
+          priority: normalizedPriority,
+          schedulerNote: payload.schedulerNote.trim() || null
         }
-      }),
+      });
+    },
     onSuccess: (updated) => {
       toast.success("Schedule updated", {
         description: `${updated.orderCode} schedule was updated.`
@@ -264,6 +343,101 @@ export function MesPage(): ReactElement {
         return;
       }
       toast.error("Schedule update failed", { description: "Unexpected error while updating schedule." });
+    }
+  });
+
+  const exceptionCreateMutation = useMutation({
+    mutationFn: () =>
+      apiFetch<MesExceptionCreateResponse>("/mes/exceptions", {
+        method: "POST",
+        body: {
+          line: selectedLine,
+          machineId: machineFilter.trim() || undefined,
+          workOrderId: exceptionWorkOrderId.trim() || undefined,
+          type: exceptionType.trim(),
+          severity: exceptionSeverity,
+          title: exceptionTitle.trim(),
+          description: exceptionDescription.trim() || undefined
+        }
+      }),
+    onSuccess: (created) => {
+      toast.success("Exception raised", {
+        description: `${created.title} is now ${created.status}.`
+      });
+      setExceptionTitle("");
+      setExceptionDescription("");
+      setExceptionWorkOrderId("");
+      void Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["mes-exceptions", selectedLine] }),
+        queryClient.invalidateQueries({ queryKey: ["mes-dispatch-board", selectedLine] })
+      ]);
+    },
+    onError: (error) => {
+      if (isApiRequestError(error)) {
+        toast.error("Could not raise exception", { description: error.message });
+        return;
+      }
+      toast.error("Could not raise exception", {
+        description: "Unexpected error while creating exception."
+      });
+    }
+  });
+
+  const exceptionAcknowledgeMutation = useMutation({
+    mutationFn: (payload: { exceptionId: string; acknowledgementNote?: string }) =>
+      apiFetch<MesExceptionUpdateResponse>(`/mes/exceptions/${payload.exceptionId}/acknowledge`, {
+        method: "PATCH",
+        body: {
+          acknowledgementNote: payload.acknowledgementNote
+        }
+      }),
+    onSuccess: (updated) => {
+      toast.success("Exception acknowledged", {
+        description: `${updated.title} is now acknowledged.`
+      });
+      setAckNoteByException((current) => ({ ...current, [updated.exceptionId]: "" }));
+      void Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["mes-exceptions", selectedLine] }),
+        queryClient.invalidateQueries({ queryKey: ["mes-dispatch-board", selectedLine] })
+      ]);
+    },
+    onError: (error) => {
+      if (isApiRequestError(error)) {
+        toast.error("Acknowledge failed", { description: error.message });
+        return;
+      }
+      toast.error("Acknowledge failed", {
+        description: "Unexpected error while acknowledging exception."
+      });
+    }
+  });
+
+  const exceptionResolveMutation = useMutation({
+    mutationFn: (payload: { exceptionId: string; resolutionNote: string }) =>
+      apiFetch<MesExceptionUpdateResponse>(`/mes/exceptions/${payload.exceptionId}/resolve`, {
+        method: "PATCH",
+        body: {
+          resolutionNote: payload.resolutionNote
+        }
+      }),
+    onSuccess: (updated) => {
+      toast.success("Exception resolved", {
+        description: `${updated.title} is now resolved.`
+      });
+      setResolveNoteByException((current) => ({ ...current, [updated.exceptionId]: "" }));
+      void Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["mes-exceptions", selectedLine] }),
+        queryClient.invalidateQueries({ queryKey: ["mes-dispatch-board", selectedLine] })
+      ]);
+    },
+    onError: (error) => {
+      if (isApiRequestError(error)) {
+        toast.error("Resolve failed", { description: error.message });
+        return;
+      }
+      toast.error("Resolve failed", {
+        description: "Unexpected error while resolving exception."
+      });
     }
   });
 
@@ -291,8 +465,21 @@ export function MesPage(): ReactElement {
     return "Unexpected error while loading dispatch board.";
   }, [dispatchQuery.error]);
 
+  const exceptionsErrorMessage = useMemo(() => {
+    if (!exceptionsQuery.error) {
+      return null;
+    }
+
+    if (isApiRequestError(exceptionsQuery.error)) {
+      return exceptionsQuery.error.message;
+    }
+
+    return "Unexpected error while loading exceptions.";
+  }, [exceptionsQuery.error]);
+
   const snapshot = snapshotQuery.data;
   const dispatchBoard = dispatchQuery.data;
+  const exceptionItems = exceptionsQuery.data?.items ?? [];
 
   function handleApplyFilters(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
@@ -329,6 +516,11 @@ export function MesPage(): ReactElement {
           <p className="text-sm text-zinc-600">KPI pulse and dispatch execution in one line-level board.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {canPlan ? (
+            <Button asChild type="button" variant="secondary" size="sm">
+              <Link to="/mes/planner">Open Planner Grid</Link>
+            </Button>
+          ) : null}
           {canUseTablet ? (
             <Button asChild type="button" variant="secondary" size="sm">
               <Link to="/mes/tablet">Open Tablet Mode</Link>
@@ -342,6 +534,7 @@ export function MesPage(): ReactElement {
             onClick={() => {
               void snapshotQuery.refetch();
               void dispatchQuery.refetch();
+              void exceptionsQuery.refetch();
             }}
           >
             <RefreshCw className="h-4 w-4" />
@@ -584,6 +777,49 @@ export function MesPage(): ReactElement {
                     />
                   </div>
                 </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-2">
+                    <Label htmlFor="mes-order-priority">Priority (1-5)</Label>
+                    <Input
+                      id="mes-order-priority"
+                      type="number"
+                      min={1}
+                      max={5}
+                      value={newPriority}
+                      onChange={(event) => setNewPriority(event.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="mes-order-duration">Planned Duration (min)</Label>
+                    <Input
+                      id="mes-order-duration"
+                      type="number"
+                      min={5}
+                      max={1440}
+                      value={newDurationMinutes}
+                      onChange={(event) => setNewDurationMinutes(event.target.value)}
+                    />
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="mes-order-due-at">Due At (optional)</Label>
+                  <Input
+                    id="mes-order-due-at"
+                    type="datetime-local"
+                    value={newDueAt}
+                    onChange={(event) => setNewDueAt(event.target.value)}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="mes-order-note">Scheduler Note (optional)</Label>
+                  <Textarea
+                    id="mes-order-note"
+                    value={newSchedulerNote}
+                    onChange={(event) => setNewSchedulerNote(event.target.value)}
+                    placeholder="Changeover notes, constraints, or risk callouts."
+                    rows={2}
+                  />
+                </div>
                 <Button type="submit" className="w-full" disabled={createOrderMutation.isPending}>
                   {createOrderMutation.isPending ? "Creating..." : "Create Work Order"}
                 </Button>
@@ -599,15 +835,27 @@ export function MesPage(): ReactElement {
                   <p className="mt-1 text-xl font-semibold text-zinc-900">{dispatchBoard?.summary.planned ?? 0}</p>
                 </CardContent>
               </Card>
-              <Card>
-                <CardContent className="py-3">
-                  <p className="text-xs uppercase tracking-wide text-zinc-500">In Progress</p>
-                  <p className="mt-1 text-xl font-semibold text-zinc-900">{dispatchBoard?.summary.inProgress ?? 0}</p>
-                </CardContent>
-              </Card>
-            </div>
-          </CardContent>
-        </Card>
+                <Card>
+                  <CardContent className="py-3">
+                    <p className="text-xs uppercase tracking-wide text-zinc-500">In Progress</p>
+                    <p className="mt-1 text-xl font-semibold text-zinc-900">{dispatchBoard?.summary.inProgress ?? 0}</p>
+                  </CardContent>
+                </Card>
+                <Card>
+                  <CardContent className="py-3">
+                    <p className="text-xs uppercase tracking-wide text-zinc-500">Late Planned</p>
+                    <p className="mt-1 text-xl font-semibold text-red-700">{dispatchBoard?.summary.latePlanned ?? 0}</p>
+                  </CardContent>
+                </Card>
+                <Card>
+                  <CardContent className="py-3">
+                    <p className="text-xs uppercase tracking-wide text-zinc-500">Conflicted</p>
+                    <p className="mt-1 text-xl font-semibold text-amber-700">{dispatchBoard?.summary.conflicted ?? 0}</p>
+                  </CardContent>
+                </Card>
+              </div>
+            </CardContent>
+          </Card>
 
         <Card>
           <CardHeader>
@@ -634,16 +882,41 @@ export function MesPage(): ReactElement {
                 <div key={item.workOrderId} className="rounded-lg border border-zinc-200 bg-zinc-50 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-sm font-semibold text-zinc-900">{item.orderCode}</p>
-                    <Badge variant="outline" className={workOrderStatusBadgeClass(item.status)}>
-                      {mesWorkOrderStatusLabel(item.status)}
-                    </Badge>
+                    <div className="flex flex-wrap gap-2">
+                      <Badge variant="outline" className={workOrderStatusBadgeClass(item.status)}>
+                        {mesWorkOrderStatusLabel(item.status)}
+                      </Badge>
+                      <Badge variant="secondary">P{item.priority}</Badge>
+                      {item.isLate ? (
+                        <Badge variant="outline" className="border-red-300 bg-red-50 text-red-700">
+                          Late
+                        </Badge>
+                      ) : null}
+                      {item.conflictWorkOrderIds.length > 0 ? (
+                        <Badge variant="outline" className="border-amber-300 bg-amber-50 text-amber-700">
+                          Conflict
+                        </Badge>
+                      ) : null}
+                    </div>
                   </div>
                   <p className="mt-1 text-xs text-zinc-600">
                     {item.partNumber} · target {item.targetQuantity} · produced {item.producedQuantity} · scrap {item.scrapQuantity}
                   </p>
                   <p className="mt-1 text-[11px] text-zinc-500">
-                    Machine {item.machineId ?? "unassigned"} · scheduled {item.scheduledStartAt ? dayjs(item.scheduledStartAt).format("MMM D, h:mm A") : "not set"}
+                    Machine {item.machineId ?? "unassigned"} · scheduled{" "}
+                    {item.scheduledStartAt ? dayjs(item.scheduledStartAt).format("MMM D, h:mm A") : "not set"}
+                    {item.scheduledEndAt ? ` - ${dayjs(item.scheduledEndAt).format("h:mm A")}` : ""}
+                    {" · "}duration {item.plannedDurationMinutes ?? "n/a"} min
+                    {" · "}due {item.dueAt ? dayjs(item.dueAt).format("MMM D, h:mm A") : "not set"}
                   </p>
+                  {item.schedulerNote ? (
+                    <p className="mt-1 text-[11px] text-zinc-500">Planner note: {item.schedulerNote}</p>
+                  ) : null}
+                  {item.conflictWorkOrderIds.length > 0 ? (
+                    <p className="mt-1 text-[11px] text-amber-700">
+                      Conflicts with: {item.conflictWorkOrderIds.join(", ")}
+                    </p>
+                  ) : null}
 
                   <div className="mt-2 flex flex-wrap gap-2">
                     {item.operations.map((operation) => (
@@ -708,18 +981,77 @@ export function MesPage(): ReactElement {
                     ) : null}
 
                     {canPlan ? (
-                      <div className="md:col-span-3 grid gap-2 sm:grid-cols-[1fr_auto]">
-                        <Input
-                          id={`mes-schedule-${item.workOrderId}`}
-                          type="datetime-local"
-                          value={scheduleDrafts[item.workOrderId] ?? ""}
-                          onChange={(event) =>
-                            setScheduleDrafts((current) => ({
-                              ...current,
-                              [item.workOrderId]: event.target.value
-                            }))
-                          }
-                        />
+                      <div className="md:col-span-3 grid gap-2">
+                        <div className="grid gap-2 sm:grid-cols-2">
+                          <Input
+                            id={`mes-schedule-${item.workOrderId}`}
+                            type="datetime-local"
+                            value={
+                              scheduleDrafts[item.workOrderId] ??
+                              (item.scheduledStartAt ? dayjs(item.scheduledStartAt).format("YYYY-MM-DDTHH:mm") : "")
+                            }
+                            onChange={(event) =>
+                              setScheduleDrafts((current) => ({
+                                ...current,
+                                [item.workOrderId]: event.target.value
+                              }))
+                            }
+                          />
+                          <Input
+                            id={`mes-due-at-${item.workOrderId}`}
+                            type="datetime-local"
+                            value={
+                              dueAtDrafts[item.workOrderId] ??
+                              (item.dueAt ? dayjs(item.dueAt).format("YYYY-MM-DDTHH:mm") : "")
+                            }
+                            onChange={(event) =>
+                              setDueAtDrafts((current) => ({
+                                ...current,
+                                [item.workOrderId]: event.target.value
+                              }))
+                            }
+                            placeholder="Due at"
+                          />
+                        </div>
+                        <div className="grid gap-2 sm:grid-cols-[120px_160px_1fr_auto]">
+                          <Input
+                            id={`mes-priority-${item.workOrderId}`}
+                            type="number"
+                            min={1}
+                            max={5}
+                            value={priorityDrafts[item.workOrderId] ?? String(item.priority)}
+                            onChange={(event) =>
+                              setPriorityDrafts((current) => ({
+                                ...current,
+                                [item.workOrderId]: event.target.value
+                              }))
+                            }
+                          />
+                          <Input
+                            id={`mes-duration-${item.workOrderId}`}
+                            type="number"
+                            min={5}
+                            max={1440}
+                            value={durationDrafts[item.workOrderId] ?? String(item.plannedDurationMinutes ?? "")}
+                            onChange={(event) =>
+                              setDurationDrafts((current) => ({
+                                ...current,
+                                [item.workOrderId]: event.target.value
+                              }))
+                            }
+                            placeholder="Duration min"
+                          />
+                          <Input
+                            id={`mes-schedule-note-${item.workOrderId}`}
+                            value={scheduleNoteDrafts[item.workOrderId] ?? item.schedulerNote ?? ""}
+                            onChange={(event) =>
+                              setScheduleNoteDrafts((current) => ({
+                                ...current,
+                                [item.workOrderId]: event.target.value
+                              }))
+                            }
+                            placeholder="Planner note"
+                          />
                         <Button
                           type="button"
                           variant="outline"
@@ -728,12 +1060,23 @@ export function MesPage(): ReactElement {
                           onClick={() =>
                             void scheduleMutation.mutateAsync({
                               workOrderId: item.workOrderId,
-                              scheduledStartAt: scheduleDrafts[item.workOrderId] ?? ""
+                              scheduledStartAt:
+                                scheduleDrafts[item.workOrderId] ??
+                                (item.scheduledStartAt ? dayjs(item.scheduledStartAt).format("YYYY-MM-DDTHH:mm") : ""),
+                              plannedDurationMinutes:
+                                durationDrafts[item.workOrderId] ??
+                                (item.plannedDurationMinutes ? String(item.plannedDurationMinutes) : ""),
+                              dueAt:
+                                dueAtDrafts[item.workOrderId] ??
+                                (item.dueAt ? dayjs(item.dueAt).format("YYYY-MM-DDTHH:mm") : ""),
+                              priority: priorityDrafts[item.workOrderId] ?? String(item.priority),
+                              schedulerNote: scheduleNoteDrafts[item.workOrderId] ?? item.schedulerNote ?? ""
                             })
                           }
                         >
                           Update Schedule
                         </Button>
+                        </div>
                       </div>
                     ) : null}
                   </div>
@@ -747,6 +1090,176 @@ export function MesPage(): ReactElement {
           </CardContent>
         </Card>
       </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <ShieldAlert className="h-5 w-5" />
+            Exception Inbox
+          </CardTitle>
+          <CardDescription>Track live line exceptions, acknowledge risk, and close with resolution notes.</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {canExecute ? (
+            <div className="grid gap-3 rounded-lg border border-zinc-200 bg-zinc-50 p-4 md:grid-cols-[140px_140px_1fr_1fr_auto]">
+              <Select value={exceptionType} onValueChange={setExceptionType}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="schedule">Schedule</SelectItem>
+                  <SelectItem value="quality">Quality</SelectItem>
+                  <SelectItem value="material">Material</SelectItem>
+                  <SelectItem value="downtime">Downtime</SelectItem>
+                  <SelectItem value="safety">Safety</SelectItem>
+                </SelectContent>
+              </Select>
+              <Select value={exceptionSeverity} onValueChange={setExceptionSeverity}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="low">Low</SelectItem>
+                  <SelectItem value="medium">Medium</SelectItem>
+                  <SelectItem value="high">High</SelectItem>
+                  <SelectItem value="critical">Critical</SelectItem>
+                </SelectContent>
+              </Select>
+              <Input
+                placeholder="Exception title"
+                value={exceptionTitle}
+                onChange={(event) => setExceptionTitle(event.target.value)}
+              />
+              <Input
+                placeholder="Work order ID (optional)"
+                value={exceptionWorkOrderId}
+                onChange={(event) => setExceptionWorkOrderId(event.target.value)}
+              />
+              <Button
+                type="button"
+                disabled={exceptionCreateMutation.isPending || !exceptionTitle.trim()}
+                onClick={() => void exceptionCreateMutation.mutateAsync()}
+              >
+                Raise
+              </Button>
+              <div className="md:col-span-5">
+                <Textarea
+                  placeholder="Optional description"
+                  value={exceptionDescription}
+                  onChange={(event) => setExceptionDescription(event.target.value)}
+                  rows={2}
+                />
+              </div>
+            </div>
+          ) : (
+            <p className="text-sm text-zinc-600">
+              Exception creation requires MES execution permission.
+            </p>
+          )}
+
+          {exceptionsQuery.isFetching ? (
+            <>
+              <Skeleton className="h-20 w-full" />
+              <Skeleton className="h-20 w-full" />
+            </>
+          ) : null}
+
+          {exceptionsErrorMessage ? (
+            <Alert variant="destructive">
+              <AlertTitle>Exceptions unavailable</AlertTitle>
+              <AlertDescription>{exceptionsErrorMessage}</AlertDescription>
+            </Alert>
+          ) : null}
+
+          {exceptionItems.length > 0 ? (
+            <div className="space-y-3">
+              {exceptionItems.map((item) => (
+                <div key={item.exceptionId} className="rounded-lg border border-zinc-200 bg-white p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-sm font-semibold text-zinc-900">{item.title}</p>
+                      <p className="text-xs text-zinc-600">
+                        {item.type} · severity {item.severity} · raised {dayjs(item.createdAt).format("MMM D, h:mm A")}
+                      </p>
+                    </div>
+                    <Badge variant="outline" className={exceptionStatusBadgeClass(item.status)}>
+                      {item.status}
+                    </Badge>
+                  </div>
+                  {item.description ? (
+                    <p className="mt-2 text-xs text-zinc-600">{item.description}</p>
+                  ) : null}
+                  <p className="mt-1 text-[11px] text-zinc-500">
+                    Machine {item.machineId ?? "n/a"} · Work order {item.workOrderId ?? "n/a"}
+                  </p>
+
+                  {canExecute && item.status === "open" ? (
+                    <div className="mt-3 grid gap-2 sm:grid-cols-[1fr_auto]">
+                      <Input
+                        value={ackNoteByException[item.exceptionId] ?? ""}
+                        onChange={(event) =>
+                          setAckNoteByException((current) => ({
+                            ...current,
+                            [item.exceptionId]: event.target.value
+                          }))
+                        }
+                        placeholder="Acknowledgement note (optional)"
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={exceptionAcknowledgeMutation.isPending}
+                        onClick={() =>
+                          void exceptionAcknowledgeMutation.mutateAsync({
+                            exceptionId: item.exceptionId,
+                            acknowledgementNote: ackNoteByException[item.exceptionId]?.trim() || undefined
+                          })
+                        }
+                      >
+                        Acknowledge
+                      </Button>
+                    </div>
+                  ) : null}
+
+                  {canManage && item.status !== "resolved" ? (
+                    <div className="mt-2 grid gap-2 sm:grid-cols-[1fr_auto]">
+                      <Input
+                        value={resolveNoteByException[item.exceptionId] ?? ""}
+                        onChange={(event) =>
+                          setResolveNoteByException((current) => ({
+                            ...current,
+                            [item.exceptionId]: event.target.value
+                          }))
+                        }
+                        placeholder="Resolution note (required)"
+                      />
+                      <Button
+                        type="button"
+                        disabled={
+                          exceptionResolveMutation.isPending ||
+                          !(resolveNoteByException[item.exceptionId]?.trim() || "").length
+                        }
+                        onClick={() =>
+                          void exceptionResolveMutation.mutateAsync({
+                            exceptionId: item.exceptionId,
+                            resolutionNote: resolveNoteByException[item.exceptionId]?.trim() ?? ""
+                          })
+                        }
+                      >
+                        Resolve
+                      </Button>
+                    </div>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="rounded-lg border border-dashed border-zinc-300 px-4 py-8 text-center text-sm text-zinc-500">
+              No active exceptions for {selectedLine}.
+            </div>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }

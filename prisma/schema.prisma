@@ -119,6 +119,19 @@ enum QualityCheckResult {
   hold
 }
 
+enum MesExceptionStatus {
+  open
+  acknowledged
+  resolved
+}
+
+enum ChangeoverRunStatus {
+  planned
+  in_progress
+  completed
+  cancelled
+}
+
 enum IntegrationSyncStatus {
   queued
   processing
@@ -161,6 +174,12 @@ model User {
   downtimeEventsCreated    DowntimeEvent[]      @relation("DowntimeEventCreatedBy")
   nonconformancesCreated   Nonconformance[]     @relation("NonconformanceCreatedBy")
   nonconformancesResolved  Nonconformance[]     @relation("NonconformanceResolvedBy")
+  mesExceptionsRaised      MesException[]       @relation("MesExceptionRaisedBy")
+  mesExceptionsAcknowledged MesException[]      @relation("MesExceptionAcknowledgedBy")
+  mesExceptionsResolved    MesException[]       @relation("MesExceptionResolvedBy")
+  changeoverStandardsCreated ChangeoverStandard[] @relation("ChangeoverStandardCreatedBy")
+  changeoverRunsCreated    ChangeoverRun[]      @relation("ChangeoverRunCreatedBy")
+  changeoverRunsClosed     ChangeoverRun[]      @relation("ChangeoverRunClosedBy")
   qualityChecks            QualityCheck[]       @relation("QualityCheckCreatedBy")
   materialLotsReceived     MaterialLot[]        @relation("MaterialLotReceivedBy")
   lotConsumptions          LotConsumption[]     @relation("LotConsumptionActor")
@@ -184,6 +203,9 @@ model Machine {
   productionEvents ProductionEvent[]
   downtimeEvents  DowntimeEvent[]
   nonconformances Nonconformance[]
+  mesExceptions   MesException[]
+  changeoverStandards ChangeoverStandard[]
+  changeoverRuns  ChangeoverRun[]
   qualityChecks   QualityCheck[]
   assetCodes      AssetCode[]
 }
@@ -480,10 +502,15 @@ model WorkOrder {
   partNumber        String
   description       String?
   targetQuantity    Int
+  priority          Int             @default(3)
+  plannedDurationMinutes Int?
   producedQuantity  Int             @default(0)
   scrapQuantity     Int             @default(0)
   status            WorkOrderStatus @default(planned)
   scheduledStartAt  DateTime?
+  scheduledEndAt    DateTime?
+  dueAt             DateTime?
+  schedulerNote     String?
   startedAt         DateTime?
   startedByUserId   String?
   startedBy         User?           @relation("WorkOrderStartedBy", fields: [startedByUserId], references: [id], onDelete: SetNull)
@@ -498,11 +525,15 @@ model WorkOrder {
   productionEvents  ProductionEvent[]
   downtimeEvents    DowntimeEvent[]
   nonconformances   Nonconformance[]
+  mesExceptions     MesException[]
+  changeoverRuns    ChangeoverRun[]
   qualityChecks     QualityCheck[]
   lotConsumptions   LotConsumption[]
   integrationSyncJobs IntegrationSyncJob[]
 
   @@index([line, status, scheduledStartAt])
+  @@index([line, status, priority, scheduledStartAt])
+  @@index([line, status, dueAt])
   @@index([machineId, status])
   @@index([createdByUserId, createdAt])
 }
@@ -599,6 +630,92 @@ model Nonconformance {
   @@index([lotId, status])
   @@index([createdByUserId, createdAt])
   @@index([resolvedByUserId, resolvedAt])
+}
+
+model MesException {
+  id                   String             @id @default(cuid())
+  line                 String
+  machineId            String?
+  machine              Machine?           @relation(fields: [machineId], references: [id], onDelete: SetNull)
+  workOrderId          String?
+  workOrder            WorkOrder?         @relation(fields: [workOrderId], references: [id], onDelete: SetNull)
+  type                 String
+  severity             String
+  title                String
+  description          String?
+  status               MesExceptionStatus @default(open)
+  raisedByUserId       String
+  raisedBy             User               @relation("MesExceptionRaisedBy", fields: [raisedByUserId], references: [id])
+  acknowledgedByUserId String?
+  acknowledgedBy       User?              @relation("MesExceptionAcknowledgedBy", fields: [acknowledgedByUserId], references: [id], onDelete: SetNull)
+  acknowledgedAt       DateTime?
+  acknowledgementNote  String?
+  resolvedByUserId     String?
+  resolvedBy           User?              @relation("MesExceptionResolvedBy", fields: [resolvedByUserId], references: [id], onDelete: SetNull)
+  resolvedAt           DateTime?
+  resolutionNote       String?
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @updatedAt
+
+  @@index([line, status, createdAt])
+  @@index([machineId, status])
+  @@index([workOrderId, status])
+  @@index([raisedByUserId, createdAt])
+  @@index([acknowledgedByUserId, acknowledgedAt])
+  @@index([resolvedByUserId, resolvedAt])
+}
+
+model ChangeoverStandard {
+  id              String         @id @default(cuid())
+  line            String
+  machineId       String?
+  machine         Machine?       @relation(fields: [machineId], references: [id], onDelete: SetNull)
+  name            String
+  description     String?
+  expectedMinutes Int
+  steps           Json?
+  active          Boolean        @default(true)
+  createdByUserId String
+  createdBy       User           @relation("ChangeoverStandardCreatedBy", fields: [createdByUserId], references: [id])
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  runs            ChangeoverRun[]
+
+  @@index([line, active, createdAt])
+  @@index([machineId, active])
+  @@index([createdByUserId, createdAt])
+}
+
+model ChangeoverRun {
+  id              String            @id @default(cuid())
+  line            String
+  machineId       String?
+  machine         Machine?          @relation(fields: [machineId], references: [id], onDelete: SetNull)
+  workOrderId     String?
+  workOrder       WorkOrder?        @relation(fields: [workOrderId], references: [id], onDelete: SetNull)
+  standardId      String?
+  standard        ChangeoverStandard? @relation(fields: [standardId], references: [id], onDelete: SetNull)
+  status          ChangeoverRunStatus @default(planned)
+  plannedStartAt  DateTime?
+  startedAt       DateTime?
+  endedAt         DateTime?
+  expectedMinutes Int
+  actualMinutes   Int?
+  setupLossMinutes Int?
+  note            String?
+  createdByUserId String
+  createdBy       User              @relation("ChangeoverRunCreatedBy", fields: [createdByUserId], references: [id])
+  closedByUserId  String?
+  closedBy        User?             @relation("ChangeoverRunClosedBy", fields: [closedByUserId], references: [id], onDelete: SetNull)
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  @@index([line, status, plannedStartAt])
+  @@index([machineId, status, plannedStartAt])
+  @@index([workOrderId, status])
+  @@index([standardId, createdAt])
+  @@index([createdByUserId, createdAt])
+  @@index([closedByUserId, updatedAt])
 }
 
 model QualityCheck {

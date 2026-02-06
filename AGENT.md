@@ -1,6 +1,6 @@
 # AGENT.md
 
-Last updated: 2026-02-06
+Last updated: 2026-02-07
 
 This file is the working memory + runbook for contributors implementing the R1 thin slice and post-R1 increments.
 
@@ -66,6 +66,17 @@ Started post-R1 work:
 - R2-005 offline queue expansion completed:
   - Queue now supports issue status updates and feed post creates
   - Backend idempotency keys added for these write paths
+- R2.7 enterprise nice-to-have stream started (scheduling + exceptions):
+  - Work order scheduling metadata now supports priority, planned duration, due date, and planner note
+  - Dispatch board now surfaces late planned work and schedule conflicts
+  - MES exception workflow implemented (`/mes/exceptions*`) with raise/acknowledge/resolve lifecycle
+  - Exception inbox added to both control deck and tablet mode
+- R2.7 planner grid + changeover stream implemented:
+  - New planner page at `/mes/planner` for drag/drop-style time-grid resequencing
+  - New changeover standard APIs: `/mes/changeover-standards*`
+  - New changeover run + setup-loss APIs: `/mes/changeover-runs*`
+  - Setup loss tracking now reports expected vs actual minutes and aggregate positive loss rollups
+  - E2E coverage added: `tests/e2e/r27-planner-grid.spec.ts`
 
 ## R1 Status Snapshot
 
@@ -92,7 +103,7 @@ Implemented frontend scope:
 Validation status:
 - Unit/integration tests: passing
 - Frontend lint/build: passing
-- Playwright E2E: passing (`tests/e2e/r1-workflows.spec.ts`, `tests/e2e/r2-skills-huddle.spec.ts`, `tests/e2e/r2-mes-kpi.spec.ts`, `tests/e2e/r25-mes-tablet.spec.ts`)
+- Playwright E2E: passing (`tests/e2e/r1-workflows.spec.ts`, `tests/e2e/r2-skills-huddle.spec.ts`, `tests/e2e/r2-mes-kpi.spec.ts`, `tests/e2e/r25-mes-tablet.spec.ts`, `tests/e2e/r27-planner-grid.spec.ts`)
 - Evidence/logs captured in `docs/validation/evidence/`
 
 ## What We Learned (Important)
@@ -125,6 +136,19 @@ Validation status:
 7. Prefer permission-driven UI gating over role-name checks.
 - Frontend MES controls now gate on explicit permissions (`mes:plan`, `mes:execute`, `mes:manage`).
 - Keep session payload permissions in sync with backend role mapping.
+
+8. Scheduling UX needs explicit conflict and lateness signals.
+- Priority/duration/due-date fields are not enough alone; dispatch responses should return `isLate` and `conflictWorkOrderIds`.
+- A summarized conflict count (`summary.conflicted`) and late-planned count (`summary.latePlanned`) make planner triage faster.
+
+9. Exception management should be role-split by action.
+- `mes:execute` can raise and acknowledge line exceptions.
+- `mes:manage` should resolve exceptions with required resolution notes.
+
+10. Setup-loss tracking should reuse planner expectations.
+- Capture `expectedMinutes` from standard work or explicit planner entry at run creation.
+- At run completion, compute `actualMinutes` and `setupLossMinutes` server-side for consistent reporting.
+- Keep run lifecycle status transitions strict (`planned -> in_progress -> completed|cancelled`) for traceability.
 
 ## Basic Workflows
 
@@ -217,6 +241,20 @@ MES tablet mode workflow:
 3. Operator captures downtime, quality checks, lot consumption, and genealogy checks from one page.
 4. Supervisor/manager can disposition nonconformances from tablet mode.
 
+R2.7 scheduling + exceptions workflow:
+1. Planner creates/schedules orders with `priority`, `plannedDurationMinutes`, `dueAt`, and `schedulerNote`.
+2. Dispatch board highlights `late` and `conflict` states so planners can resequence quickly.
+3. Operators raise exceptions from control deck/tablet as disruptions occur.
+4. Line leads acknowledge exceptions; supervisors/managers resolve with resolution notes.
+
+R2.7 planner grid + changeover workflow:
+1. Planner opens `/mes/planner` and drags planned work orders into machine/time slots.
+2. Grid drop updates machine assignment + scheduled start in one schedule patch.
+3. Planner defines/reuses changeover standards (`/mes/changeover-standards`) with expected minutes + steps.
+4. Planner creates changeover runs (`/mes/changeover-runs`) tied to a standard/work order.
+5. Operator starts/completes runs; backend computes setup loss (`actualMinutes - expectedMinutes`).
+6. Planner and supervisors review setup-loss summary rollups to identify recurring setup overruns.
+
 ### 4) Database Change Workflow
 
 1. Update `prisma/schema.prisma`.
@@ -291,6 +329,7 @@ Frontend workflow pages:
 - `web/src/features/huddle/huddle-page.tsx`
 - `web/src/features/mes/mes-page.tsx`
 - `web/src/features/mes/mes-tablet-page.tsx`
+- `web/src/features/mes/mes-planner-page.tsx`
 - `web/src/lib/offline-queue.ts`
 - `web/src/lib/permissions.ts`
 
@@ -303,6 +342,7 @@ Contracts and specs:
 - `docs/spec/r2_instruction_retraining_api_contracts.md`
 - `docs/spec/r2_mes_kpi_api_contracts.md`
 - `docs/spec/r25_mes_execution_api_contracts.md`
+- `docs/backlog/r27_mes_enterprise_nice_to_haves.md`
 
 Validation artifacts:
 - `docs/validation/README.md`

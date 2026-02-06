@@ -474,10 +474,15 @@ export interface MesWorkOrderItem {
   partNumber: string;
   description: string | null;
   targetQuantity: number;
+  priority: number;
+  plannedDurationMinutes: number | null;
   producedQuantity: number;
   scrapQuantity: number;
   status: MesWorkOrderStatus;
   scheduledStartAt: string | null;
+  scheduledEndAt: string | null;
+  dueAt: string | null;
+  schedulerNote: string | null;
   startedAt: string | null;
   completedAt: string | null;
   createdAt: string;
@@ -500,6 +505,11 @@ export interface MesWorkOrderItem {
   operations: MesWorkOrderOperationItem[];
 }
 
+export interface MesDispatchWorkOrderItem extends MesWorkOrderItem {
+  isLate: boolean;
+  conflictWorkOrderIds: string[];
+}
+
 export interface MesDispatchBoardResponse {
   line: string;
   summary: {
@@ -507,10 +517,13 @@ export interface MesDispatchBoardResponse {
     inProgress: number;
     completed: number;
     cancelled: number;
+    latePlanned: number;
+    conflicted: number;
+    openExceptions: number;
     totalTarget: number;
     totalProduced: number;
   };
-  items: MesWorkOrderItem[];
+  items: MesDispatchWorkOrderItem[];
 }
 
 export interface MesWorkOrderListResponse {
@@ -686,6 +699,123 @@ export interface MesNonconformanceListResponse {
 
 export type MesNonconformanceCreateResponse = MesNonconformanceItem;
 export type MesNonconformanceUpdateResponse = MesNonconformanceItem;
+
+export type MesExceptionStatus = "open" | "acknowledged" | "resolved";
+
+export interface MesExceptionItem {
+  exceptionId: string;
+  line: string;
+  machineId: string | null;
+  workOrderId: string | null;
+  type: string;
+  severity: "low" | "medium" | "high" | "critical" | string;
+  title: string;
+  description: string | null;
+  status: MesExceptionStatus;
+  acknowledgementNote: string | null;
+  resolutionNote: string | null;
+  acknowledgedAt: string | null;
+  resolvedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  raisedBy: {
+    id: string;
+    displayName: string;
+    email: string;
+  };
+  acknowledgedBy: {
+    id: string;
+    displayName: string;
+    email: string;
+  } | null;
+  resolvedBy: {
+    id: string;
+    displayName: string;
+    email: string;
+  } | null;
+}
+
+export interface MesExceptionListResponse {
+  items: MesExceptionItem[];
+}
+
+export type MesExceptionCreateResponse = MesExceptionItem;
+export type MesExceptionUpdateResponse = MesExceptionItem;
+
+export interface MesChangeoverStandardItem {
+  standardId: string;
+  line: string;
+  machineId: string | null;
+  name: string;
+  description: string | null;
+  expectedMinutes: number;
+  steps: string[];
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+  createdBy: {
+    id: string;
+    displayName: string;
+    email: string;
+  };
+}
+
+export interface MesChangeoverStandardListResponse {
+  items: MesChangeoverStandardItem[];
+}
+
+export type MesChangeoverStandardCreateResponse = MesChangeoverStandardItem;
+export type MesChangeoverStandardUpdateResponse = MesChangeoverStandardItem;
+
+export type MesChangeoverRunStatus = "planned" | "in_progress" | "completed" | "cancelled";
+
+export interface MesChangeoverRunItem {
+  runId: string;
+  line: string;
+  machineId: string | null;
+  workOrderId: string | null;
+  standardId: string | null;
+  status: MesChangeoverRunStatus;
+  plannedStartAt: string | null;
+  startedAt: string | null;
+  endedAt: string | null;
+  expectedMinutes: number;
+  actualMinutes: number | null;
+  setupLossMinutes: number | null;
+  note: string | null;
+  createdAt: string;
+  updatedAt: string;
+  createdBy: {
+    id: string;
+    displayName: string;
+    email: string;
+  };
+  closedBy: {
+    id: string;
+    displayName: string;
+    email: string;
+  } | null;
+  standard: {
+    standardId: string;
+    name: string;
+    expectedMinutes: number;
+  } | null;
+}
+
+export interface MesChangeoverRunListResponse {
+  summary: {
+    planned: number;
+    inProgress: number;
+    completed: number;
+    cancelled: number;
+    totalSetupLossMinutes: number;
+    positiveSetupLossMinutes: number;
+  };
+  items: MesChangeoverRunItem[];
+}
+
+export type MesChangeoverRunCreateResponse = MesChangeoverRunItem;
+export type MesChangeoverRunUpdateResponse = MesChangeoverRunItem;
 
 export interface MesMaterialLotItem {
   lotId: string;

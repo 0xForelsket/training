@@ -15,6 +15,7 @@ test("mes tablet mode loads line execution workspace", async ({ page }) => {
   await expect(page).toHaveURL(/\/mes\/tablet$/);
   await expect(page.getByText("Line Tablet Mode")).toBeVisible();
   await expect(page.getByText("Dispatch Execution")).toBeVisible();
+  await expect(page.getByText("Exceptions", { exact: true })).toBeVisible();
   await expect(page.getByText("WO-1001")).toBeVisible();
 
   await page.getByRole("button", { name: "Use As Active Order" }).first().click();

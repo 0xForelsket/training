@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { ActivitySquare, Blocks, FileClock, Gauge, LogOut, Megaphone, PanelLeft, QrCode, UsersRound } from "lucide-react";
+import { ActivitySquare, Blocks, CalendarRange, FileClock, Gauge, LogOut, Megaphone, PanelLeft, QrCode, UsersRound } from "lucide-react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import {
@@ -18,8 +18,9 @@ import {
 } from "@/components/ui/sidebar";
 import { useAuth } from "@/app/auth-context";
 import { scopeDisplay } from "@/lib/labels";
+import { hasSessionPermission } from "@/lib/permissions";
 
-const navItems = [
+const baseNavItems = [
   { to: "/scan", label: "Scan", icon: QrCode },
   { to: "/skills", label: "Skills", icon: UsersRound },
   { to: "/huddle", label: "Huddle", icon: Blocks },
@@ -31,6 +32,10 @@ const navItems = [
 export function AppShell(): ReactElement {
   const { session, logout } = useAuth();
   const navigate = useNavigate();
+
+  const navItems = hasSessionPermission(session, "mes:plan")
+    ? [...baseNavItems, { to: "/mes/planner", label: "Planner", icon: CalendarRange }]
+    : baseNavItems;
 
   async function handleLogout(): Promise<void> {
     await logout();
