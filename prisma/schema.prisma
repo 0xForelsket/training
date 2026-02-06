@@ -71,6 +71,12 @@ enum FeedPostType {
   call_for_help
 }
 
+enum SkillAssignmentStatus {
+  assigned
+  in_progress
+  completed
+}
+
 model User {
   id                       String               @id @default(cuid())
   email                    String               @unique
@@ -92,6 +98,10 @@ model User {
   issueStatusChanges       IssueStatusHistory[] @relation("IssueStatusChangedBy")
   formSubmissions          FormSubmission[]     @relation("FormSubmittedBy")
   feedPosts                FeedPost[]           @relation("FeedAuthor")
+  createdSkills            Skill[]              @relation("SkillCreatedBy")
+  assignedSkills           SkillAssignment[]    @relation("SkillAssignee")
+  skillAssignmentsIssued   SkillAssignment[]    @relation("SkillAssignedBy")
+  completedSkillAssignments SkillAssignment[]   @relation("SkillCompletedBy")
   scopes                   UserScope[]
   sessions                 AuthSession[]
 }
@@ -131,6 +141,7 @@ model WorkInstruction {
   createdById String?
   createdAt   DateTime             @default(now())
   versions    InstructionVersion[]
+  skills      Skill[]              @relation("InstructionRetrainingSkill")
 
   @@index([machineId])
 }
@@ -145,6 +156,7 @@ model InstructionVersion {
   publishedAt       DateTime?
   approvedById      String?
   createdAt         DateTime                 @default(now())
+  skillAssignments  SkillAssignment[]        @relation("SkillAssignmentInstructionVersion")
 
   @@unique([workInstructionId, version])
   @@index([workInstructionId, status])
@@ -318,6 +330,56 @@ model FeedPost {
   @@index([line, createdAt])
   @@index([machineId, createdAt])
   @@index([authorUserId])
+}
+
+model Skill {
+  id              String            @id @default(cuid())
+  key             String            @unique
+  name            String
+  description     String?
+  line            String
+  active          Boolean           @default(true)
+  retrainingOnPublish Boolean       @default(false)
+  sourceInstructionId String?
+  sourceInstruction   WorkInstruction? @relation("InstructionRetrainingSkill", fields: [sourceInstructionId], references: [id], onDelete: SetNull)
+  createdByUserId String
+  createdBy       User              @relation("SkillCreatedBy", fields: [createdByUserId], references: [id])
+  createdAt       DateTime          @default(now())
+  assignments     SkillAssignment[]
+
+  @@index([line, active])
+  @@index([createdByUserId])
+  @@index([sourceInstructionId, line, active])
+  @@unique([sourceInstructionId])
+}
+
+model SkillAssignment {
+  id                String                @id @default(cuid())
+  skillId           String
+  skill             Skill                 @relation(fields: [skillId], references: [id], onDelete: Cascade)
+  assigneeUserId    String
+  assignee          User                  @relation("SkillAssignee", fields: [assigneeUserId], references: [id])
+  assignedByUserId  String
+  assignedBy        User                  @relation("SkillAssignedBy", fields: [assignedByUserId], references: [id])
+  line              String
+  status            SkillAssignmentStatus @default(assigned)
+  dueAt             DateTime?
+  completedAt       DateTime?
+  completedByUserId String?
+  completedBy       User?                 @relation("SkillCompletedBy", fields: [completedByUserId], references: [id])
+  triggeredByInstructionVersionId String?
+  triggeredByInstructionVersion   InstructionVersion? @relation("SkillAssignmentInstructionVersion", fields: [triggeredByInstructionVersionId], references: [id], onDelete: SetNull)
+  note              String?
+  createdAt         DateTime              @default(now())
+  updatedAt         DateTime              @updatedAt
+
+  @@index([line, status, createdAt])
+  @@index([assigneeUserId, status])
+  @@index([skillId, assigneeUserId, createdAt])
+  @@index([assignedByUserId])
+  @@index([completedByUserId])
+  @@index([triggeredByInstructionVersionId])
+  @@unique([skillId, assigneeUserId, triggeredByInstructionVersionId])
 }
 
 model UserScope {

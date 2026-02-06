@@ -4,6 +4,26 @@ Last updated: 2026-02-06
 
 This file is the working memory + runbook for contributors implementing the R1 thin slice.
 
+## Post-R1 Increment Snapshot
+
+Started post-R1 work:
+- R2 Skills Matrix core (backend-first) is now implemented:
+  - `GET /api/v1/skills`
+  - `POST /api/v1/skills`
+  - `GET /api/v1/skills/assignments`
+  - `POST /api/v1/skills/assignments`
+  - `PATCH /api/v1/skills/assignments/:assignmentId/status`
+  - `GET /api/v1/skills/matrix`
+- DB models added: `Skill`, `SkillAssignment`
+- R2-002 retraining trigger implemented:
+  - `POST /work-instructions/:instructionId/publish` creates new published revision and (optionally) retraining assignments
+  - Retraining assignments link to `InstructionVersion` via `triggeredByInstructionVersionId`
+- Permission set added: `skill:read`, `skill:manage`, `skill:update_self`
+- Added `work_instruction:manage` for controlled republish operations
+- Integration tests added: `tests/post-r1-skills.test.ts`
+- Retraining tests added: `tests/post-r1-retraining.test.ts`
+- API contract doc: `docs/spec/r2_skills_matrix_api_contracts.md`
+
 ## R1 Status Snapshot
 
 Implemented backend scope:
@@ -102,6 +122,17 @@ Factory feed workflow:
 1. User opens `Feed`.
 2. Creates announcement or call-for-help post scoped to line/machine.
 3. Feed stream reflects newly published post in line scope.
+
+Post-R1 skills matrix workflow:
+1. Supervisor creates line-scoped skills (`POST /skills`).
+2. Supervisor assigns skills to in-scope users (`POST /skills/assignments`).
+3. Operator moves assignment to `in_progress` then `completed` (`PATCH /skills/assignments/:id/status`).
+4. Supervisor reviews matrix view (`GET /skills/matrix`) for completion rollup.
+
+Post-R1 instruction retraining workflow:
+1. Supervisor republishes controlled content (`POST /work-instructions/:instructionId/publish`).
+2. System archives previous published revision and creates a new published version.
+3. If retraining is enabled, system creates line-scoped retraining assignments linked to that version.
 
 ### 4) Database Change Workflow
 

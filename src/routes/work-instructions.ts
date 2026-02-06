@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { InstructionVersionStatus, SignatureMeaning, SignatureMethod } from "@prisma/client";
+import { InstructionVersionStatus, ScopeType, SignatureMeaning, SignatureMethod } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
 import { AppError } from "../lib/errors.js";
@@ -20,6 +20,12 @@ const signatureBodySchema = z.object({
   credential: z.string().min(1),
   meaning: z.string().min(1),
   deviceId: z.string().min(1)
+});
+
+const publishBodySchema = z.object({
+  content: z.unknown(),
+  assignRetraining: z.boolean().default(true),
+  dueInDays: z.coerce.number().int().min(1).max(365).default(14)
 });
 
 const meaningMap: Record<string, SignatureMeaning> = {
@@ -45,6 +51,10 @@ function normalizeMeaning(input: string): SignatureMeaning {
 
 function addMinutes(base: Date, minutes: number): Date {
   return new Date(base.getTime() + minutes * 60 * 1000);
+}
+
+function addDays(base: Date, days: number): Date {
+  return new Date(base.getTime() + days * 24 * 60 * 60 * 1000);
 }
 
 export const workInstructionRouter = Router();
@@ -94,6 +104,178 @@ workInstructionRouter.get("/work-instructions/:instructionId", requirePermission
     next(error);
   }
 });
+
+workInstructionRouter.post(
+  "/work-instructions/:instructionId/publish",
+  requirePermission("work_instruction:manage"),
+  async (req, res, next) => {
+    try {
+      const auth = requireAuthContext(req);
+      const { instructionId } = getParamsSchema.parse(req.params);
+      const body = publishBodySchema.parse(req.body);
+
+      const instruction = await prisma.workInstruction.findUnique({
+        where: { id: instructionId },
+        include: {
+          machine: true,
+          versions: {
+            orderBy: { version: "desc" },
+            take: 1
+          }
+        }
+      });
+
+      if (!instruction) {
+        throw new AppError(404, "INSTRUCTION_NOT_FOUND", `Instruction ${instructionId} not found`);
+      }
+
+      assertLineScope(req, instruction.machine.line);
+
+      const nextVersionNumber = (instruction.versions[0]?.version ?? 0) + 1;
+      const dueAt = addDays(new Date(), body.dueInDays);
+
+      const published = await prisma.$transaction(async (tx) => {
+        const archiveResult = await tx.instructionVersion.updateMany({
+          where: {
+            workInstructionId: instruction.id,
+            status: InstructionVersionStatus.published
+          },
+          data: {
+            status: InstructionVersionStatus.archived
+          }
+        });
+
+        const version = await tx.instructionVersion.create({
+          data: {
+            workInstructionId: instruction.id,
+            version: nextVersionNumber,
+            status: InstructionVersionStatus.published,
+            content: body.content as object,
+            publishedAt: new Date(),
+            approvedById: auth.user.id
+          }
+        });
+
+        let skillId: string | null = null;
+        let assignmentsCreated = 0;
+
+        if (body.assignRetraining) {
+          let retrainingSkill = await tx.skill.findFirst({
+            where: {
+              sourceInstructionId: instruction.id
+            }
+          });
+
+          if (!retrainingSkill) {
+            retrainingSkill = await tx.skill.create({
+              data: {
+                key: `wi_${instruction.id}_retraining`,
+                name: `${instruction.title} Retraining`,
+                description: `Retraining assignments generated on republish for ${instruction.title}.`,
+                line: instruction.machine.line,
+                active: true,
+                retrainingOnPublish: true,
+                sourceInstructionId: instruction.id,
+                createdByUserId: auth.user.id
+              }
+            });
+          } else if (!retrainingSkill.retrainingOnPublish) {
+            retrainingSkill = await tx.skill.update({
+              where: { id: retrainingSkill.id },
+              data: { retrainingOnPublish: true }
+            });
+          }
+
+          const scopedUsers = await tx.userScope.findMany({
+            where: {
+              scopeType: ScopeType.line,
+              scopeValue: instruction.machine.line,
+              user: {
+                role: {
+                  in: ["operator", "supervisor", "department_manager"]
+                }
+              }
+            },
+            select: {
+              userId: true
+            }
+          });
+
+          const assigneeUserIds = Array.from(new Set(scopedUsers.map((entry) => entry.userId)));
+
+          if (assigneeUserIds.length > 0) {
+            const result = await tx.skillAssignment.createMany({
+              data: assigneeUserIds.map((assigneeUserId) => ({
+                skillId: retrainingSkill.id,
+                assigneeUserId,
+                assignedByUserId: auth.user.id,
+                line: instruction.machine.line,
+                dueAt,
+                triggeredByInstructionVersionId: version.id,
+                note: `Retraining required after ${instruction.title} publish v${nextVersionNumber}.`
+              })),
+              skipDuplicates: true
+            });
+
+            assignmentsCreated = result.count;
+          }
+
+          skillId = retrainingSkill.id;
+        }
+
+        await createAuditEvent(tx, {
+          actorUserId: auth.user.id,
+          action: "work_instruction.published",
+          entityType: "work_instruction",
+          entityId: instruction.id,
+          metadata: {
+            instructionVersionId: version.id,
+            version: version.version,
+            line: instruction.machine.line,
+            archivedVersions: archiveResult.count
+          }
+        });
+
+        if (body.assignRetraining && skillId) {
+          await createAuditEvent(tx, {
+            actorUserId: auth.user.id,
+            action: "skill.retraining_assigned",
+            entityType: "skill",
+            entityId: skillId,
+            metadata: {
+              instructionId: instruction.id,
+              instructionVersionId: version.id,
+              version: version.version,
+              line: instruction.machine.line,
+              dueAt,
+              assignmentsCreated
+            }
+          });
+        }
+
+        return {
+          versionId: version.id,
+          version: version.version,
+          publishedAt: version.publishedAt,
+          archivedVersions: archiveResult.count,
+          retraining: {
+            enabled: body.assignRetraining,
+            dueAt: body.assignRetraining ? dueAt : null,
+            assignmentsCreated,
+            skillId
+          }
+        };
+      });
+
+      res.status(201).json({
+        instructionId: instruction.id,
+        ...published
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+);
 
 workInstructionRouter.post(
   "/work-instructions/:instructionId/signatures",

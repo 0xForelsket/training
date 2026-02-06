@@ -9,6 +9,7 @@ export async function seedDatabase(): Promise<{
   outsiderId: string;
   instructionId: string;
   formTemplateId: string;
+  skillId: string;
 }> {
   await prisma.userScope.deleteMany();
   await prisma.auditEvent.deleteMany();
@@ -17,6 +18,8 @@ export async function seedDatabase(): Promise<{
   await prisma.formSubmission.deleteMany();
   await prisma.formField.deleteMany();
   await prisma.formTemplate.deleteMany();
+  await prisma.skillAssignment.deleteMany();
+  await prisma.skill.deleteMany();
   await prisma.feedPost.deleteMany();
   await prisma.issue.deleteMany();
   await prisma.instructionVersion.deleteMany();
@@ -183,12 +186,34 @@ export async function seedDatabase(): Promise<{
     ]
   });
 
+  const skill = await prisma.skill.create({
+    data: {
+      key: "startup_safety_check",
+      name: "Startup Safety Check",
+      description: "Can perform startup guard/pressure checks independently.",
+      line: machine.line,
+      createdByUserId: supervisor.id
+    }
+  });
+
+  await prisma.skillAssignment.create({
+    data: {
+      skillId: skill.id,
+      assigneeUserId: operator.id,
+      assignedByUserId: supervisor.id,
+      line: machine.line,
+      dueAt: new Date(Date.now() + 1000 * 60 * 60 * 24 * 7),
+      note: "Complete before next week start."
+    }
+  });
+
   return {
     operatorId: operator.id,
     supervisorId: supervisor.id,
     outsiderId: outsider.id,
     instructionId: instruction.id,
-    formTemplateId: formTemplate.id
+    formTemplateId: formTemplate.id,
+    skillId: skill.id
   };
 }
 

@@ -3,6 +3,7 @@ import { ScopeType } from "@prisma/client";
 export type Permission =
   | "scan:read"
   | "work_instruction:read"
+  | "work_instruction:manage"
   | "signature:create"
   | "issue:read"
   | "issue:create"
@@ -11,6 +12,9 @@ export type Permission =
   | "form:create"
   | "feed:read"
   | "feed:create"
+  | "skill:read"
+  | "skill:manage"
+  | "skill:update_self"
   | "audit:read";
 
 export interface AuthUser {

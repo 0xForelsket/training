@@ -13,11 +13,14 @@ const rolePermissions: Record<string, Permission[]> = {
     "form:read",
     "form:create",
     "feed:read",
-    "feed:create"
+    "feed:create",
+    "skill:read",
+    "skill:update_self"
   ],
   supervisor: [
     "scan:read",
     "work_instruction:read",
+    "work_instruction:manage",
     "signature:create",
     "issue:read",
     "issue:create",
@@ -26,11 +29,14 @@ const rolePermissions: Record<string, Permission[]> = {
     "form:create",
     "feed:read",
     "feed:create",
+    "skill:read",
+    "skill:manage",
     "audit:read"
   ],
   department_manager: [
     "scan:read",
     "work_instruction:read",
+    "work_instruction:manage",
     "signature:create",
     "issue:read",
     "issue:create",
@@ -39,11 +45,14 @@ const rolePermissions: Record<string, Permission[]> = {
     "form:create",
     "feed:read",
     "feed:create",
+    "skill:read",
+    "skill:manage",
     "audit:read"
   ],
   plant_admin: [
     "scan:read",
     "work_instruction:read",
+    "work_instruction:manage",
     "signature:create",
     "issue:read",
     "issue:create",
@@ -52,11 +61,14 @@ const rolePermissions: Record<string, Permission[]> = {
     "form:create",
     "feed:read",
     "feed:create",
+    "skill:read",
+    "skill:manage",
     "audit:read"
   ],
   system_admin: [
     "scan:read",
     "work_instruction:read",
+    "work_instruction:manage",
     "signature:create",
     "issue:read",
     "issue:create",
@@ -65,6 +77,8 @@ const rolePermissions: Record<string, Permission[]> = {
     "form:create",
     "feed:read",
     "feed:create",
+    "skill:read",
+    "skill:manage",
     "audit:read"
   ]
 };

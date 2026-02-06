@@ -22,6 +22,7 @@ This repo contains:
   - Instruction detail + signature re-auth modal
   - Supervisor audit filtering + CSV export
   - Factory feed stream and post composer
+  - Post-R1 skills matrix core APIs (backend-first)
 
 ## Prerequisites
 - Bun `>=1.3`
@@ -136,6 +137,15 @@ Frontend uses dev proxy to backend at `http://localhost:3000` by default.
 - `POST /api/v1/forms/:templateId/submissions`
 - `GET /api/v1/feed`
 - `POST /api/v1/feed`
+
+## Post-R1 Endpoints (In Progress)
+- `GET /api/v1/skills`
+- `POST /api/v1/skills`
+- `GET /api/v1/skills/assignments`
+- `POST /api/v1/skills/assignments`
+- `PATCH /api/v1/skills/assignments/:assignmentId/status`
+- `GET /api/v1/skills/matrix`
+- `POST /api/v1/work-instructions/:instructionId/publish` (revision-driven retraining assignments)
 
 ## Seed Data
 - Machine: `M-100`
