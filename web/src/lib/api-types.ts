@@ -411,3 +411,78 @@ export interface MesKpiSnapshotResponse {
     offTrack: number;
   };
 }
+
+export type MesWorkOrderStatus = "planned" | "in_progress" | "completed" | "cancelled";
+export type MesWorkOrderOperationStatus = "planned" | "in_progress" | "completed" | "skipped";
+
+export interface MesWorkOrderOperationItem {
+  operationId: string;
+  sequence: number;
+  code: string;
+  name: string;
+  status: MesWorkOrderOperationStatus;
+  assignedUser: {
+    id: string;
+    displayName: string;
+    email: string;
+  } | null;
+  startedAt: string | null;
+  completedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MesWorkOrderItem {
+  workOrderId: string;
+  line: string;
+  machineId: string | null;
+  machine: {
+    id: string;
+    name: string;
+    line: string;
+  } | null;
+  orderCode: string;
+  partNumber: string;
+  description: string | null;
+  targetQuantity: number;
+  producedQuantity: number;
+  scrapQuantity: number;
+  status: MesWorkOrderStatus;
+  scheduledStartAt: string | null;
+  startedAt: string | null;
+  completedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  createdBy: {
+    id: string;
+    displayName: string;
+    email: string;
+  };
+  startedBy: {
+    id: string;
+    displayName: string;
+    email: string;
+  } | null;
+  completedBy: {
+    id: string;
+    displayName: string;
+    email: string;
+  } | null;
+  operations: MesWorkOrderOperationItem[];
+}
+
+export interface MesDispatchBoardResponse {
+  line: string;
+  summary: {
+    planned: number;
+    inProgress: number;
+    completed: number;
+    cancelled: number;
+    totalTarget: number;
+    totalProduced: number;
+  };
+  items: MesWorkOrderItem[];
+}
+
+export type MesWorkOrderCreateResponse = MesWorkOrderItem;
+export type MesWorkOrderStatusUpdateResponse = MesWorkOrderItem;

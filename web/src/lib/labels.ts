@@ -53,6 +53,20 @@ const mesKpiTrendLabels: Record<string, string> = {
   flat: "Flat",
 };
 
+const mesWorkOrderStatusLabels: Record<string, string> = {
+  planned: "Planned",
+  in_progress: "In Progress",
+  completed: "Completed",
+  cancelled: "Cancelled",
+};
+
+const mesWorkOrderOperationStatusLabels: Record<string, string> = {
+  planned: "Planned",
+  in_progress: "In Progress",
+  completed: "Completed",
+  skipped: "Skipped",
+};
+
 const errorCodeLabels: Record<string, string> = {
   ACCOUNT_LOCKED: "Account Locked",
   RATE_LIMITED: "Rate Limited",
@@ -97,6 +111,14 @@ export function mesKpiStatusLabel(status: string): string {
 
 export function mesKpiTrendLabel(trend: string): string {
   return mesKpiTrendLabels[trend] ?? trend;
+}
+
+export function mesWorkOrderStatusLabel(status: string): string {
+  return mesWorkOrderStatusLabels[status] ?? status;
+}
+
+export function mesWorkOrderOperationStatusLabel(status: string): string {
+  return mesWorkOrderOperationStatusLabels[status] ?? status;
 }
 
 export function errorCodeLabel(code: string): string {

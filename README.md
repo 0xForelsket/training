@@ -23,7 +23,8 @@ This repo contains:
   - Supervisor audit filtering + CSV export
   - Factory feed stream and post composer
   - Post-R1 skills matrix core APIs (backend-first)
-  - Post-R1 MES KPI dashboard (line/machine filters with auto-refresh)
+  - Post-R1 MES Control Deck (KPI filters/auto-refresh + dispatch controls)
+  - R2.5 MES execution APIs (work orders, OEE inputs, quality, traceability, dispatch, integration reconciliation)
 
 ## Prerequisites
 - Bun `>=1.3`
@@ -151,6 +152,30 @@ Frontend uses dev proxy to backend at `http://localhost:3000` by default.
 - `PATCH /api/v1/huddle/cards/:cardId`
 - `POST /api/v1/work-instructions/:instructionId/publish` (revision-driven retraining assignments)
 - `GET /api/v1/mes/kpis` (mock-first MES KPI adapter with retry/timeout controls)
+- `POST /api/v1/mes/work-orders`
+- `GET /api/v1/mes/work-orders`
+- `GET /api/v1/mes/work-orders/:workOrderId`
+- `PATCH /api/v1/mes/work-orders/:workOrderId/status`
+- `PATCH /api/v1/mes/work-orders/:workOrderId/operations/:operationId`
+- `POST /api/v1/mes/work-orders/:workOrderId/events`
+- `POST /api/v1/mes/downtime-events`
+- `PATCH /api/v1/mes/downtime-events/:eventId/close`
+- `GET /api/v1/mes/oee/summary`
+- `POST /api/v1/mes/quality-checks`
+- `GET /api/v1/mes/quality-checks`
+- `POST /api/v1/mes/nonconformances`
+- `GET /api/v1/mes/nonconformances`
+- `PATCH /api/v1/mes/nonconformances/:nonconformanceId/status`
+- `POST /api/v1/mes/material-lots`
+- `GET /api/v1/mes/material-lots`
+- `POST /api/v1/mes/work-orders/:workOrderId/lot-consumptions`
+- `GET /api/v1/mes/work-orders/:workOrderId/genealogy`
+- `GET /api/v1/mes/dispatch/board`
+- `PATCH /api/v1/mes/dispatch/work-orders/:workOrderId/schedule`
+- `POST /api/v1/mes/integration-sync`
+- `GET /api/v1/mes/integration-sync`
+- `GET /api/v1/mes/integration-sync/reconciliation`
+- `PATCH /api/v1/mes/integration-sync/:jobId/retry`
 
 ## Seed Data
 - Machine: `M-100`

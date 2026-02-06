@@ -11,6 +11,8 @@ Validate end-to-end R1 workflows across:
 - Camera fallback alert text: `Camera unavailable`
 - Tab labels: `Instructions`, `Issues`, `Checklists`
 - Feed submit action: `Publish`
+- MES page heading: `MES Control Deck`
+- MES filter card title: `KPI Filter Window`
 - Status labels: title-case humanized values (for example `Resolved`)
 
 ## Environment

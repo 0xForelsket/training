@@ -1,19 +1,34 @@
 import { useMemo, useState, type FormEvent, type ReactElement } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import dayjs from "dayjs";
 import {
   AlertTriangle,
+  CheckCircle2,
+  ClipboardList,
   Gauge,
   Minus,
+  Play,
   RefreshCw,
   SignalHigh,
   TrendingDown,
   TrendingUp
 } from "lucide-react";
+import { toast } from "sonner";
 import { useAuth } from "@/app/auth-context";
 import { isApiRequestError } from "@/lib/api-error";
-import { mesKpiStatusLabel, mesKpiTrendLabel } from "@/lib/labels";
-import type { MesKpiItem, MesKpiSnapshotResponse } from "@/lib/api-types";
+import {
+  mesKpiStatusLabel,
+  mesKpiTrendLabel,
+  mesWorkOrderOperationStatusLabel,
+  mesWorkOrderStatusLabel
+} from "@/lib/labels";
+import type {
+  MesDispatchBoardResponse,
+  MesKpiItem,
+  MesKpiSnapshotResponse,
+  MesWorkOrderCreateResponse,
+  MesWorkOrderStatusUpdateResponse
+} from "@/lib/api-types";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -28,6 +43,8 @@ import {
   SelectValue
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+
+const MANAGER_ROLES = new Set(["supervisor", "department_manager", "plant_admin", "system_admin"]);
 
 function getLineScopes(scopes: Array<{ scopeType: string; scopeValue: string }> | undefined): string[] {
   if (!scopes) {
@@ -67,6 +84,19 @@ function statusBadgeClass(status: MesKpiItem["status"]): string {
   return "border-red-200 bg-red-50 text-red-700";
 }
 
+function workOrderStatusBadgeClass(status: string): string {
+  if (status === "planned") {
+    return "border-zinc-300 bg-zinc-100 text-zinc-700";
+  }
+  if (status === "in_progress") {
+    return "border-blue-300 bg-blue-50 text-blue-700";
+  }
+  if (status === "completed") {
+    return "border-emerald-300 bg-emerald-50 text-emerald-700";
+  }
+  return "border-red-300 bg-red-50 text-red-700";
+}
+
 function progressClass(status: MesKpiItem["status"]): string {
   if (status === "on_track") {
     return "bg-emerald-500";
@@ -89,16 +119,27 @@ function TrendIcon({ trend }: { trend: MesKpiItem["trend"] }): ReactElement {
 
 export function MesPage(): ReactElement {
   const { apiFetch, session } = useAuth();
+  const queryClient = useQueryClient();
 
   const lineOptions = useMemo(() => getLineScopes(session?.user.scopes), [session?.user.scopes]);
   const [selectedLineState, setSelectedLineState] = useState("");
   const selectedLine = selectedLineState || lineOptions[0] || "";
+
+  const canManage = useMemo(() => MANAGER_ROLES.has(session?.user.role ?? ""), [session?.user.role]);
 
   const [machineDraft, setMachineDraft] = useState("");
   const [machineFilter, setMachineFilter] = useState("");
   const [windowMinutesDraft, setWindowMinutesDraft] = useState("60");
   const [windowMinutes, setWindowMinutes] = useState("60");
   const [autoRefreshSeconds, setAutoRefreshSeconds] = useState("30");
+
+  const [newOrderCode, setNewOrderCode] = useState("");
+  const [newPartNumber, setNewPartNumber] = useState("");
+  const [newTargetQuantity, setNewTargetQuantity] = useState("120");
+  const [newMachineId, setNewMachineId] = useState("M-100");
+
+  const [completionCredentials, setCompletionCredentials] = useState<Record<string, string>>({});
+  const [scheduleDrafts, setScheduleDrafts] = useState<Record<string, string>>({});
 
   const snapshotQuery = useQuery({
     queryKey: ["mes-kpi", selectedLine, machineFilter, windowMinutes],
@@ -117,7 +158,111 @@ export function MesPage(): ReactElement {
     }
   });
 
-  const errorMessage = useMemo(() => {
+  const dispatchQuery = useQuery({
+    queryKey: ["mes-dispatch-board", selectedLine],
+    enabled: selectedLine.length > 0,
+    queryFn: () => {
+      const params = new URLSearchParams({
+        line: selectedLine
+      });
+      return apiFetch<MesDispatchBoardResponse>(`/mes/dispatch/board?${params.toString()}`);
+    }
+  });
+
+  const createOrderMutation = useMutation({
+    mutationFn: () => {
+      const parsedTarget = Number.parseInt(newTargetQuantity, 10);
+      const targetQuantity = Number.isFinite(parsedTarget) ? Math.max(1, parsedTarget) : 1;
+      return apiFetch<MesWorkOrderCreateResponse>("/mes/work-orders", {
+        method: "POST",
+        body: {
+          line: selectedLine,
+          machineId: newMachineId.trim() || undefined,
+          orderCode: newOrderCode.trim(),
+          partNumber: newPartNumber.trim(),
+          targetQuantity,
+          operations: [
+            {
+              sequence: 10,
+              code: "OP-SETUP",
+              name: "Setup and first article"
+            },
+            {
+              sequence: 20,
+              code: "OP-RUN",
+              name: "Production run"
+            }
+          ]
+        }
+      });
+    },
+    onSuccess: (created) => {
+      toast.success("Work order created", {
+        description: `${created.orderCode} is now available on ${created.line}.`
+      });
+      setNewOrderCode("");
+      setNewPartNumber("");
+      setNewTargetQuantity("120");
+      void queryClient.invalidateQueries({ queryKey: ["mes-dispatch-board", selectedLine] });
+    },
+    onError: (error) => {
+      if (isApiRequestError(error)) {
+        toast.error("Could not create work order", { description: error.message });
+        return;
+      }
+      toast.error("Could not create work order", { description: "Unexpected error while creating work order." });
+    }
+  });
+
+  const updateOrderStatusMutation = useMutation({
+    mutationFn: (payload: { workOrderId: string; status: "in_progress" | "completed"; credential?: string }) =>
+      apiFetch<MesWorkOrderStatusUpdateResponse>(`/mes/work-orders/${payload.workOrderId}/status`, {
+        method: "PATCH",
+        body: {
+          status: payload.status,
+          credential: payload.credential
+        }
+      }),
+    onSuccess: (updated) => {
+      toast.success("Work order updated", {
+        description: `${updated.orderCode} is now ${mesWorkOrderStatusLabel(updated.status)}.`
+      });
+      setCompletionCredentials((current) => ({ ...current, [updated.workOrderId]: "" }));
+      void queryClient.invalidateQueries({ queryKey: ["mes-dispatch-board", selectedLine] });
+    },
+    onError: (error) => {
+      if (isApiRequestError(error)) {
+        toast.error("Status update failed", { description: error.message });
+        return;
+      }
+      toast.error("Status update failed", { description: "Unexpected error while updating work order status." });
+    }
+  });
+
+  const scheduleMutation = useMutation({
+    mutationFn: (payload: { workOrderId: string; scheduledStartAt: string }) =>
+      apiFetch<MesWorkOrderStatusUpdateResponse>(`/mes/dispatch/work-orders/${payload.workOrderId}/schedule`, {
+        method: "PATCH",
+        body: {
+          scheduledStartAt: payload.scheduledStartAt ? new Date(payload.scheduledStartAt).toISOString() : null
+        }
+      }),
+    onSuccess: (updated) => {
+      toast.success("Schedule updated", {
+        description: `${updated.orderCode} schedule was updated.`
+      });
+      void queryClient.invalidateQueries({ queryKey: ["mes-dispatch-board", selectedLine] });
+    },
+    onError: (error) => {
+      if (isApiRequestError(error)) {
+        toast.error("Schedule update failed", { description: error.message });
+        return;
+      }
+      toast.error("Schedule update failed", { description: "Unexpected error while updating schedule." });
+    }
+  });
+
+  const kpiErrorMessage = useMemo(() => {
     if (!snapshotQuery.error) {
       return null;
     }
@@ -129,7 +274,20 @@ export function MesPage(): ReactElement {
     return "Unexpected error while loading KPI snapshot.";
   }, [snapshotQuery.error]);
 
+  const dispatchErrorMessage = useMemo(() => {
+    if (!dispatchQuery.error) {
+      return null;
+    }
+
+    if (isApiRequestError(dispatchQuery.error)) {
+      return dispatchQuery.error.message;
+    }
+
+    return "Unexpected error while loading dispatch board.";
+  }, [dispatchQuery.error]);
+
   const snapshot = snapshotQuery.data;
+  const dispatchBoard = dispatchQuery.data;
 
   function handleApplyFilters(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
@@ -140,12 +298,20 @@ export function MesPage(): ReactElement {
     setMachineFilter(machineDraft.trim());
   }
 
+  function handleCreateWorkOrder(event: FormEvent<HTMLFormElement>): void {
+    event.preventDefault();
+    if (!selectedLine || !newOrderCode.trim() || !newPartNumber.trim()) {
+      return;
+    }
+    void createOrderMutation.mutateAsync();
+  }
+
   if (lineOptions.length === 0) {
     return (
       <Alert variant="destructive">
         <AlertTriangle />
         <AlertTitle>No line scope available</AlertTitle>
-        <AlertDescription>MES KPI dashboard requires at least one assigned line scope.</AlertDescription>
+        <AlertDescription>MES dashboard requires at least one assigned line scope.</AlertDescription>
       </Alert>
     );
   }
@@ -154,10 +320,19 @@ export function MesPage(): ReactElement {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold text-zinc-950">MES KPI Pulse</h1>
-          <p className="text-sm text-zinc-600">Live performance pulse by line with machine-level drill-in filters.</p>
+          <h1 className="text-xl font-semibold text-zinc-950">MES Control Deck</h1>
+          <p className="text-sm text-zinc-600">KPI pulse and dispatch execution in one line-level board.</p>
         </div>
-        <Button type="button" variant="outline" size="sm" className="gap-2" onClick={() => void snapshotQuery.refetch()}>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="gap-2"
+          onClick={() => {
+            void snapshotQuery.refetch();
+            void dispatchQuery.refetch();
+          }}
+        >
           <RefreshCw className="h-4 w-4" />
           Refresh
         </Button>
@@ -165,7 +340,7 @@ export function MesPage(): ReactElement {
 
       <Card className="border-zinc-200 bg-gradient-to-br from-zinc-50 via-white to-emerald-50">
         <CardHeader>
-          <CardTitle className="text-base">Filter Window</CardTitle>
+          <CardTitle className="text-base">KPI Filter Window</CardTitle>
           <CardDescription>Control line, machine focus, lookback range, and refresh cadence.</CardDescription>
         </CardHeader>
         <CardContent>
@@ -273,10 +448,10 @@ export function MesPage(): ReactElement {
         </div>
       ) : null}
 
-      {errorMessage ? (
+      {kpiErrorMessage ? (
         <Alert variant="destructive">
           <AlertTitle>Snapshot unavailable</AlertTitle>
-          <AlertDescription>{errorMessage}</AlertDescription>
+          <AlertDescription>{kpiErrorMessage}</AlertDescription>
         </Alert>
       ) : null}
 
@@ -342,6 +517,224 @@ export function MesPage(): ReactElement {
         Snapshot captured {snapshot ? dayjs(snapshot.capturedAt).format("MMM D, YYYY h:mm:ss A") : "n/a"} for {selectedLine}
         {snapshot?.machineId ? ` · machine ${snapshot.machineId}` : ""}.
       </p>
+
+      <div className="grid gap-6 xl:grid-cols-[0.9fr_1.1fr]">
+        <Card className="h-fit">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <ClipboardList className="h-5 w-5" />
+              Dispatch Control
+            </CardTitle>
+            <CardDescription>Create and schedule work orders for the selected line.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {canManage ? (
+              <form className="space-y-4" onSubmit={handleCreateWorkOrder}>
+                <div className="space-y-2">
+                  <Label htmlFor="mes-order-code">Order Code</Label>
+                  <Input
+                    id="mes-order-code"
+                    value={newOrderCode}
+                    onChange={(event) => setNewOrderCode(event.target.value)}
+                    placeholder="WO-2026-0001"
+                    required
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="mes-part-number">Part Number</Label>
+                  <Input
+                    id="mes-part-number"
+                    value={newPartNumber}
+                    onChange={(event) => setNewPartNumber(event.target.value)}
+                    placeholder="PN-ALPHA-01"
+                    required
+                  />
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-2">
+                    <Label htmlFor="mes-target-qty">Target Qty</Label>
+                    <Input
+                      id="mes-target-qty"
+                      type="number"
+                      min={1}
+                      value={newTargetQuantity}
+                      onChange={(event) => setNewTargetQuantity(event.target.value)}
+                      required
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="mes-machine-id">Machine</Label>
+                    <Input
+                      id="mes-machine-id"
+                      value={newMachineId}
+                      onChange={(event) => setNewMachineId(event.target.value)}
+                      placeholder="M-100"
+                    />
+                  </div>
+                </div>
+                <Button type="submit" className="w-full" disabled={createOrderMutation.isPending}>
+                  {createOrderMutation.isPending ? "Creating..." : "Create Work Order"}
+                </Button>
+              </form>
+            ) : (
+              <p className="text-sm text-zinc-600">You can execute orders from the board. Creation/scheduling is supervisor-managed.</p>
+            )}
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Card>
+                <CardContent className="py-3">
+                  <p className="text-xs uppercase tracking-wide text-zinc-500">Planned</p>
+                  <p className="mt-1 text-xl font-semibold text-zinc-900">{dispatchBoard?.summary.planned ?? 0}</p>
+                </CardContent>
+              </Card>
+              <Card>
+                <CardContent className="py-3">
+                  <p className="text-xs uppercase tracking-wide text-zinc-500">In Progress</p>
+                  <p className="mt-1 text-xl font-semibold text-zinc-900">{dispatchBoard?.summary.inProgress ?? 0}</p>
+                </CardContent>
+              </Card>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Line Dispatch Board</CardTitle>
+            <CardDescription>Execution queue for {selectedLine}.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {dispatchQuery.isFetching ? (
+              <>
+                <Skeleton className="h-24 w-full" />
+                <Skeleton className="h-24 w-full" />
+              </>
+            ) : null}
+
+            {dispatchErrorMessage ? (
+              <Alert variant="destructive">
+                <AlertTitle>Dispatch unavailable</AlertTitle>
+                <AlertDescription>{dispatchErrorMessage}</AlertDescription>
+              </Alert>
+            ) : null}
+
+            {dispatchBoard?.items.length ? (
+              dispatchBoard.items.map((item) => (
+                <div key={item.workOrderId} className="rounded-lg border border-zinc-200 bg-zinc-50 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-sm font-semibold text-zinc-900">{item.orderCode}</p>
+                    <Badge variant="outline" className={workOrderStatusBadgeClass(item.status)}>
+                      {mesWorkOrderStatusLabel(item.status)}
+                    </Badge>
+                  </div>
+                  <p className="mt-1 text-xs text-zinc-600">
+                    {item.partNumber} · target {item.targetQuantity} · produced {item.producedQuantity} · scrap {item.scrapQuantity}
+                  </p>
+                  <p className="mt-1 text-[11px] text-zinc-500">
+                    Machine {item.machineId ?? "unassigned"} · scheduled {item.scheduledStartAt ? dayjs(item.scheduledStartAt).format("MMM D, h:mm A") : "not set"}
+                  </p>
+
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {item.operations.map((operation) => (
+                      <Badge key={operation.operationId} variant="secondary" className="text-[10px]">
+                        {operation.sequence} {operation.code} · {mesWorkOrderOperationStatusLabel(operation.status)}
+                      </Badge>
+                    ))}
+                  </div>
+
+                  <div className="mt-3 grid gap-2 md:grid-cols-[auto_auto_1fr]">
+                    {item.status === "planned" ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="gap-1"
+                        disabled={updateOrderStatusMutation.isPending}
+                        onClick={() =>
+                          void updateOrderStatusMutation.mutateAsync({
+                            workOrderId: item.workOrderId,
+                            status: "in_progress"
+                          })
+                        }
+                      >
+                        <Play className="h-3.5 w-3.5" />
+                        Start
+                      </Button>
+                    ) : null}
+
+                    {item.status === "in_progress" ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        className="gap-1"
+                        disabled={updateOrderStatusMutation.isPending}
+                        onClick={() =>
+                          void updateOrderStatusMutation.mutateAsync({
+                            workOrderId: item.workOrderId,
+                            status: "completed",
+                            credential: completionCredentials[item.workOrderId]
+                          })
+                        }
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        Complete
+                      </Button>
+                    ) : null}
+
+                    {item.status === "in_progress" ? (
+                      <Input
+                        id={`mes-complete-credential-${item.workOrderId}`}
+                        type="password"
+                        value={completionCredentials[item.workOrderId] ?? ""}
+                        onChange={(event) =>
+                          setCompletionCredentials((current) => ({
+                            ...current,
+                            [item.workOrderId]: event.target.value
+                          }))
+                        }
+                        placeholder="PIN for completion signature"
+                      />
+                    ) : null}
+
+                    {canManage ? (
+                      <div className="md:col-span-3 grid gap-2 sm:grid-cols-[1fr_auto]">
+                        <Input
+                          id={`mes-schedule-${item.workOrderId}`}
+                          type="datetime-local"
+                          value={scheduleDrafts[item.workOrderId] ?? ""}
+                          onChange={(event) =>
+                            setScheduleDrafts((current) => ({
+                              ...current,
+                              [item.workOrderId]: event.target.value
+                            }))
+                          }
+                        />
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={scheduleMutation.isPending}
+                          onClick={() =>
+                            void scheduleMutation.mutateAsync({
+                              workOrderId: item.workOrderId,
+                              scheduledStartAt: scheduleDrafts[item.workOrderId] ?? ""
+                            })
+                          }
+                        >
+                          Update Schedule
+                        </Button>
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
+              ))
+            ) : (
+              <div className="rounded-lg border border-dashed border-zinc-300 px-4 py-8 text-center text-sm text-zinc-500">
+                No work orders in this dispatch view.
+              </div>
+            )}
+          </CardContent>
+        </Card>
+      </div>
     </div>
   );
 }

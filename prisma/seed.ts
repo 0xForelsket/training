@@ -11,10 +11,21 @@ export async function seedDatabase(): Promise<{
   formTemplateId: string;
   skillId: string;
   huddleCardId: string;
+  workOrderId: string;
+  lotId: string;
 }> {
   await prisma.userScope.deleteMany();
   await prisma.auditEvent.deleteMany();
   await prisma.eSignature.deleteMany();
+  await prisma.integrationSyncJob.deleteMany();
+  await prisma.lotConsumption.deleteMany();
+  await prisma.materialLot.deleteMany();
+  await prisma.qualityCheck.deleteMany();
+  await prisma.nonconformance.deleteMany();
+  await prisma.downtimeEvent.deleteMany();
+  await prisma.productionEvent.deleteMany();
+  await prisma.workOrderOperation.deleteMany();
+  await prisma.workOrder.deleteMany();
   await prisma.formSubmissionValue.deleteMany();
   await prisma.formSubmission.deleteMany();
   await prisma.formField.deleteMany();
@@ -221,6 +232,46 @@ export async function seedDatabase(): Promise<{
     }
   });
 
+  const workOrder = await prisma.workOrder.create({
+    data: {
+      line: machine.line,
+      machineId: machine.id,
+      orderCode: "WO-1001",
+      partNumber: "PN-ALPHA-01",
+      description: "Line A startup order for alpha part.",
+      targetQuantity: 240,
+      status: "planned",
+      scheduledStartAt: new Date(Date.now() + 1000 * 60 * 30),
+      createdByUserId: supervisor.id,
+      operations: {
+        create: [
+          {
+            sequence: 10,
+            code: "OP-SETUP",
+            name: "Setup and first article"
+          },
+          {
+            sequence: 20,
+            code: "OP-RUN",
+            name: "Production run"
+          }
+        ]
+      }
+    }
+  });
+
+  const lot = await prisma.materialLot.create({
+    data: {
+      lotCode: "LOT-A-0001",
+      partNumber: "PN-ALPHA-01",
+      line: machine.line,
+      supplier: "Acme Polymers",
+      quantityReceived: 500,
+      quantityRemaining: 500,
+      receivedByUserId: supervisor.id
+    }
+  });
+
   return {
     operatorId: operator.id,
     supervisorId: supervisor.id,
@@ -228,7 +279,9 @@ export async function seedDatabase(): Promise<{
     instructionId: instruction.id,
     formTemplateId: formTemplate.id,
     skillId: skill.id,
-    huddleCardId: huddleCard.id
+    huddleCardId: huddleCard.id,
+    workOrderId: workOrder.id,
+    lotId: lot.id
   };
 }
 

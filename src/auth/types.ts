@@ -19,6 +19,8 @@ export type Permission =
   | "huddle:create"
   | "huddle:update"
   | "mes:read"
+  | "mes:execute"
+  | "mes:manage"
   | "audit:read";
 
 export interface AuthUser {

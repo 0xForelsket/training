@@ -4,6 +4,7 @@ Use this as the execution tracker for post-R1 rollout work.
 
 Note:
 - Full in-app MES scope (beyond the R2-004 adapter/dashboard) is tracked as `R2.5` in `docs/backlog/r25_mes_epic.md`.
+- `R2.5` implementation references: `prisma/migrations/20260206101022_r25_full_mes_epic/`, `src/routes/mes.ts`, `tests/post-r25-mes-full.test.ts`.
 
 ## Status Legend
 - `[x]` Done

@@ -12,12 +12,12 @@ Use this tracker for the full in-app MES scope (scope expansion beyond R2 adapte
 
 | Status | ID | Task | Depends On | Notes |
 |---|---|---|---|---|
-| [ ] | R2.5-001 | MES core execution model (work orders, operations, production events) | R2-004 | Define canonical execution entities and write paths |
-| [ ] | R2.5-002 | Downtime + OEE engine | R2.5-001 | Shift window rollups and reason-code taxonomy |
-| [ ] | R2.5-003 | Quality workflows (checks, nonconformance, dispositions) | R2.5-001 | Include supervisor resolution loop |
-| [ ] | R2.5-004 | Traceability/genealogy and e-sign checkpoints | R2.5-001 | Material lot genealogy and signatures at critical transitions |
-| [ ] | R2.5-005 | Dispatch/scheduling board and line execution UX | R2.5-001 | Supervisor-oriented execution board |
-| [ ] | R2.5-006 | ERP/external integration hardening + reconciliation | R2.5-001 | Contracts, retries, and reconciliation reports |
+| [x] | R2.5-001 | MES core execution model (work orders, operations, production events) | R2-004 | `WorkOrder`, `WorkOrderOperation`, `ProductionEvent` models + `/mes/work-orders*` and `/mes/work-orders/:id/events` |
+| [x] | R2.5-002 | Downtime + OEE engine | R2.5-001 | `DowntimeEvent` model + `/mes/downtime-events*` + `/mes/oee/summary` |
+| [x] | R2.5-003 | Quality workflows (checks, nonconformance, dispositions) | R2.5-001 | `QualityCheck`, `Nonconformance` models + `/mes/quality-checks*` + `/mes/nonconformances*` |
+| [x] | R2.5-004 | Traceability/genealogy and e-sign checkpoints | R2.5-001 | `MaterialLot`, `LotConsumption` models + `/mes/material-lots*` + `/mes/work-orders/:id/genealogy` + signature on work order completion/cancel |
+| [x] | R2.5-005 | Dispatch/scheduling board and line execution UX | R2.5-001 | `/mes/dispatch/board` + `/mes/dispatch/work-orders/:id/schedule` |
+| [x] | R2.5-006 | ERP/external integration hardening + reconciliation | R2.5-001 | `IntegrationSyncJob` model + `/mes/integration-sync*` + reconciliation + retry |
 
 ## Boundary
 - `R2-004` remains a read-only KPI adapter + dashboard slice.

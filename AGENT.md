@@ -9,6 +9,7 @@ This file is the working memory + runbook for contributors implementing the R1 t
 Naming update:
 - Full in-app MES product scope is tracked as `R2.5` (see `docs/backlog/r25_mes_epic.md`).
 - Existing `R2-004` remains the mock-first/read-only MES KPI adapter + dashboard slice.
+- `R2.5` full in-app MES scope is now implemented as backend workflow APIs and DB models.
 
 Started post-R1 work:
 - R2 Skills Matrix core (backend-first) is now implemented:
@@ -39,13 +40,22 @@ Started post-R1 work:
 - Permission added: `mes:read`
 - Contract tests added: `tests/post-r1-mes-kpi.test.ts`, `tests/mes-kpi-adapter.test.ts`
 - API contract doc: `docs/spec/r2_mes_kpi_api_contracts.md`
+- R2.5 full MES workflows implemented:
+  - Execution core: work orders, operations, production events
+  - Downtime + OEE summary
+  - Quality checks + nonconformance lifecycle
+  - Material lots, consumption, genealogy
+  - Dispatch board + schedule updates
+  - Integration sync queue + reconciliation + retry
+- R2.5 integration coverage: `tests/post-r25-mes-full.test.ts`
+- API contract doc: `docs/spec/r25_mes_execution_api_contracts.md`
 - Frontend pages added:
   - `web/src/features/skills/skills-page.tsx`
   - `web/src/features/huddle/huddle-page.tsx`
-- Frontend MES KPI page added:
+- Frontend MES Control Deck page added (KPI + dispatch controls):
   - `web/src/features/mes/mes-page.tsx`
 - E2E coverage added: `tests/e2e/r2-skills-huddle.spec.ts`
-- E2E coverage added for MES dashboard: `tests/e2e/r2-mes-kpi.spec.ts`
+- E2E coverage added for MES control deck: `tests/e2e/r2-mes-kpi.spec.ts`
 
 ## R1 Status Snapshot
 
@@ -72,7 +82,7 @@ Implemented frontend scope:
 Validation status:
 - Unit/integration tests: passing
 - Frontend lint/build: passing
-- Playwright E2E: passing (`tests/e2e/r1-workflows.spec.ts`, `tests/e2e/r2-skills-huddle.spec.ts`)
+- Playwright E2E: passing (`tests/e2e/r1-workflows.spec.ts`, `tests/e2e/r2-skills-huddle.spec.ts`, `tests/e2e/r2-mes-kpi.spec.ts`)
 - Evidence/logs captured in `docs/validation/evidence/`
 
 ## What We Learned (Important)
@@ -167,12 +177,20 @@ Post-R1 huddle board workflow:
 3. Team updates blocker status (`open`, `in_progress`, `blocked`, `done`) during shift huddles.
 4. Board view surfaces open issues + calls-for-help context for the same line.
 
-Post-R1 MES KPI workflow:
+Post-R1 MES Control Deck workflow:
 1. Client requests `GET /mes/kpis?line=<line>&windowMinutes=<window>` (optional `machineId`).
 2. API enforces line scope and validates machine-line consistency.
 3. Adapter returns mock KPI snapshot by default (`MES_KPI_DRIVER=mock`).
 4. In `http` mode, adapter applies timeout + retry controls before returning snapshot or explicit upstream error.
-5. Frontend `/mes` dashboard visualizes KPI status cards, trend direction, and filterable machine window.
+5. Frontend `/mes` control deck visualizes KPI status cards/trends and includes dispatch board execution controls.
+
+R2.5 MES execution workflow:
+1. Supervisor creates/schedules work order (`POST /mes/work-orders`, dispatch schedule endpoint).
+2. Operator starts work order/operations and logs production events.
+3. Team logs downtime events and reviews OEE summary.
+4. Operator records quality checks; supervisor manages nonconformance lifecycle.
+5. Material lots are received, consumed, and traced through genealogy endpoint.
+6. Integration sync jobs are queued/retried and monitored via reconciliation endpoint.
 
 ### 4) Database Change Workflow
 
@@ -257,6 +275,7 @@ Contracts and specs:
 - `docs/spec/r2_skills_matrix_api_contracts.md`
 - `docs/spec/r2_instruction_retraining_api_contracts.md`
 - `docs/spec/r2_mes_kpi_api_contracts.md`
+- `docs/spec/r25_mes_execution_api_contracts.md`
 
 Validation artifacts:
 - `docs/validation/README.md`

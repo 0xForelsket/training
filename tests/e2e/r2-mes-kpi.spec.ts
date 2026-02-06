@@ -8,12 +8,13 @@ async function login(page: Page, email: string, secret: string): Promise<void> {
   await expect(page).toHaveURL(/\/scan$/);
 }
 
-test("mes kpi dashboard loads and applies machine filter", async ({ page }) => {
+test("mes control deck loads kpi cards and applies machine filter", async ({ page }) => {
   await login(page, "supervisor1@factory.local", "9999");
 
   await page.getByRole("link", { name: "MES" }).click();
   await expect(page).toHaveURL(/\/mes$/);
-  await expect(page.getByRole("heading", { name: "MES KPI Pulse" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "MES Control Deck" })).toBeVisible();
+  await expect(page.getByText("KPI Filter Window", { exact: true })).toBeVisible();
   await expect(page.getByText("Throughput", { exact: true })).toBeVisible();
 
   await page.locator("#mes-machine-filter").fill("M-100");
