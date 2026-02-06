@@ -1,0 +1,94 @@
+# Connected Worker Platform (R1 Thin Slice)
+
+This repo contains:
+- Execution-ready implementation plan (`implementation_plan.md`)
+- Build-spec artifacts (`docs/spec/*`, `docs/backlog/*`, `openapi/*`)
+- Progress tracker with dependencies (`docs/backlog/r1_dependency_checklist.md`)
+- Bun + Express + Prisma implementation of the R1 thin slice:
+  - Scan context
+  - Work instruction retrieval
+  - Part 11-style e-signature capture
+  - Audit event query
+  - Issue creation
+
+## Prerequisites
+- Bun `>=1.3`
+- Docker + Docker Compose
+
+## Quick Start (Bun)
+1. Install dependencies:
+
+```bash
+bun install
+```
+
+2. Start local dependencies:
+
+```bash
+docker compose up -d postgres redis minio
+```
+
+3. Configure environment:
+
+```bash
+cp .env.example .env
+```
+
+4. Run migrations and generate client:
+
+```bash
+bunx prisma migrate dev --name init
+```
+
+5. Seed pilot data:
+
+```bash
+bun run db:seed
+```
+
+6. Start API:
+
+```bash
+bun run dev
+```
+
+7. (Optional for queue processing) Start notification worker:
+
+```bash
+bun run worker:notifications
+```
+
+API base URL: `http://localhost:3000/api/v1`
+
+Auth format for protected routes:
+
+```text
+Authorization: Bearer <userId>:<secret>
+```
+
+## Test and Build
+
+```bash
+bun run test
+bun run build
+```
+
+Tests run with `QUEUE_DRIVER=memory` automatically (`NODE_ENV=test`) so no Redis dependency is required for CI/unit execution.
+
+## Thin Slice Endpoints
+- `GET /api/v1/health`
+- `GET /api/v1/scan/:assetType/:assetId`
+- `GET /api/v1/work-instructions/:instructionId`
+- `POST /api/v1/work-instructions/:instructionId/signatures`
+- `GET /api/v1/audit-events`
+- `POST /api/v1/issues`
+
+## Seed Data
+- Machine: `M-100`
+- Users:
+  - Operator (`authSecret`/PIN: `1234`)
+  - Supervisor (`authSecret`/PIN: `9999`)
+  - Outsider Operator (`authSecret`/PIN: `2222`, scope: `Line B`)
+
+## Note on Local Postgres Port
+This repo uses `localhost:55432` by default in `.env.example` to avoid common local collisions on `5432`.

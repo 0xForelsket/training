@@ -1,0 +1,39 @@
+# R1 Dependency Checklist
+
+Use this as the primary execution tracker for R1. Keep statuses current as work lands.
+
+## Status Legend
+- `[x]` Done
+- `[-]` In Progress
+- `[ ]` Not Started
+- `[!]` Blocked
+
+## Checklist With Dependencies
+
+| Status | ID | Task | Depends On | Evidence / Notes |
+|---|---|---|---|---|
+| [x] | R1-001 | Initialize repository structure and TypeScript/Bun toolchain | - | `package.json`, `tsconfig.json`, `bun.lock` |
+| [x] | R1-002 | Stand up local Docker dependencies (Postgres, Redis, MinIO) | R1-001 | Runtime verified: `redis-cli PING` -> `PONG`; `GET /minio/health/live` -> `200`; containers running |
+| [x] | R1-003 | Configure environment management and health checks | R1-001 | `.env.example`, `src/config.ts`, `src/routes/health.ts` |
+| [x] | R1-010 | Add user model and role/scope primitives | R1-003 | `prisma/schema.prisma` (`UserScope`, `ScopeType`) |
+| [x] | R1-011 | Add shared-device session model (placeholder auth for pilot) | R1-010 | `src/middleware/auth.ts` (Bearer `<userId>:<secret>` placeholder) |
+| [x] | R1-012 | Enforce permission checks on regulated endpoints | R1-010, R1-011 | `src/auth/permissions.ts`, route guards |
+| [x] | R1-020 | Create instruction and instruction-version schema | R1-001 | `prisma/schema.prisma` |
+| [x] | R1-021 | Implement scan context endpoint | R1-020, R1-012 | `src/routes/scan.ts` |
+| [x] | R1-022 | Implement instruction detail endpoint with published-version logic | R1-020, R1-012 | `src/routes/work-instructions.ts` |
+| [x] | R1-030 | Implement signature capture endpoint with re-auth check | R1-022, R1-012 | `src/routes/work-instructions.ts` |
+| [x] | R1-031 | Implement append-only audit event service | R1-001 | `src/services/audit-service.ts` |
+| [x] | R1-032 | Implement audit retrieval endpoint with scope filters | R1-031, R1-012 | `src/routes/audit.ts` |
+| [x] | R1-040 | Implement issue creation endpoint from scan context | R1-021, R1-012 | `src/routes/issues.ts` |
+| [x] | R1-041 | Queue notification job on issue creation | R1-040, R1-002 | `src/services/notification-queue.ts`, `src/workers/issue-notification-worker.ts`; Redis enqueue smoke test passed |
+| [x] | R1-050 | Add API integration tests for thin slice | R1-021, R1-022, R1-030, R1-032, R1-040 | `tests/thin-slice.test.ts` (7 tests passing) |
+| [x] | R1-051 | Add validation evidence template references | R1-030, R1-031, R1-032 | `docs/validation/templates/*` + references added in `docs/spec/part11_validation_pack.md` |
+| [x] | R1-052 | Produce R1 demo script and go/no-go checklist | R1-050, R1-051 | `docs/backlog/r1_demo_and_gonogo.md` |
+
+## Critical Path (Current)
+- No open critical-path items in this R1 checklist snapshot.
+
+## Next Up
+- Replace placeholder bearer format with signed session tokens and rotation.
+- Add queue worker integration test coverage (redis driver path).
+- Execute demo and attach completed go/no-go evidence for QA sign-off.

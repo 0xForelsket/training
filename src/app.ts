@@ -1,0 +1,22 @@
+import express from "express";
+import { healthRouter } from "./routes/health.js";
+import { scanRouter } from "./routes/scan.js";
+import { workInstructionRouter } from "./routes/work-instructions.js";
+import { auditRouter } from "./routes/audit.js";
+import { issueRouter } from "./routes/issues.js";
+import { errorHandler, notFoundHandler } from "./middleware/error-handler.js";
+import { authenticate } from "./middleware/auth.js";
+
+export const app = express();
+
+app.use(express.json({ limit: "2mb" }));
+
+app.use("/api/v1", healthRouter);
+app.use("/api/v1", authenticate);
+app.use("/api/v1", scanRouter);
+app.use("/api/v1", workInstructionRouter);
+app.use("/api/v1", auditRouter);
+app.use("/api/v1", issueRouter);
+
+app.use(notFoundHandler);
+app.use(errorHandler);

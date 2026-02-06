@@ -1,0 +1,175 @@
+openapi: 3.1.0
+info:
+  title: Connected Worker Platform R1 Thin Slice API
+  version: 1.0.0
+servers:
+  - url: /api/v1
+components:
+  securitySchemes:
+    BearerUserSecret:
+      type: http
+      scheme: bearer
+      bearerFormat: userId:secret
+paths:
+  /health:
+    get:
+      summary: Health check
+      responses:
+        '200':
+          description: OK
+  /scan/{assetType}/{assetId}:
+    get:
+      summary: Resolve scan context
+      security:
+        - BearerUserSecret: []
+      parameters:
+        - name: assetType
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [machine, workstation, line]
+        - name: assetId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Scan context
+        '401':
+          description: Unauthorized
+        '403':
+          description: Forbidden
+        '404':
+          description: Asset not found
+  /work-instructions/{instructionId}:
+    get:
+      summary: Get published instruction
+      security:
+        - BearerUserSecret: []
+      parameters:
+        - name: instructionId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Instruction details
+        '401':
+          description: Unauthorized
+        '403':
+          description: Forbidden
+  /work-instructions/{instructionId}/signatures:
+    post:
+      summary: Sign instruction acknowledgment
+      security:
+        - BearerUserSecret: []
+      parameters:
+        - name: instructionId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [method, credential, meaning, deviceId]
+              properties:
+                method:
+                  type: string
+                  enum: [pin, password]
+                credential:
+                  type: string
+                meaning:
+                  type: string
+                deviceId:
+                  type: string
+      responses:
+        '201':
+          description: Signature created
+        '401':
+          description: Unauthorized or re-auth failed
+        '403':
+          description: Forbidden
+  /audit-events:
+    get:
+      summary: Query audit events
+      security:
+        - BearerUserSecret: []
+      parameters:
+        - name: entityType
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: entityId
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Audit events
+        '400':
+          description: Unsupported entity type
+        '401':
+          description: Unauthorized
+        '403':
+          description: Forbidden
+        '404':
+          description: Entity not found
+  /issues:
+    post:
+      summary: Create issue
+      security:
+        - BearerUserSecret: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [machineId, category, priority, title, description]
+              properties:
+                machineId:
+                  type: string
+                category:
+                  type: string
+                priority:
+                  type: string
+                title:
+                  type: string
+                description:
+                  type: string
+      responses:
+        '201':
+          description: Issue created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [issueId, status, createdAt, notificationQueued]
+                properties:
+                  issueId:
+                    type: string
+                  status:
+                    type: string
+                  createdAt:
+                    type: string
+                    format: date-time
+                  notificationQueued:
+                    type: boolean
+                  notificationJobId:
+                    type: string
+                  notificationDriver:
+                    type: string
+                    enum: [redis, memory]
+        '401':
+          description: Unauthorized
+        '403':
+          description: Forbidden

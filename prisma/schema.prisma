@@ -1,0 +1,181 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum AssetType {
+  machine
+  workstation
+  line
+}
+
+enum ScopeType {
+  site
+  department
+  line
+  asset
+}
+
+enum InstructionVersionStatus {
+  draft
+  review
+  published
+  archived
+}
+
+enum SignatureMethod {
+  pin
+  password
+}
+
+enum SignatureMeaning {
+  AUTHOR
+  REVIEWER
+  APPROVER
+  COMPLETED_BY
+  VERIFIED_BY
+}
+
+enum IssueStatus {
+  open
+  in_progress
+  resolved
+  closed
+}
+
+enum IssuePriority {
+  low
+  medium
+  high
+  critical
+}
+
+model User {
+  id            String       @id @default(cuid())
+  email         String       @unique
+  displayName   String
+  role          String
+  authSecret    String
+  createdAt     DateTime     @default(now())
+  signatures    ESignature[]
+  auditEvents   AuditEvent[] @relation("AuditActor")
+  reportedIssues Issue[]     @relation("IssueReporter")
+  scopes        UserScope[]
+}
+
+model Machine {
+  id             String            @id
+  name           String
+  line           String
+  workstation    String?
+  createdAt      DateTime          @default(now())
+  instructions   WorkInstruction[]
+  issues         Issue[]
+  assetCodes     AssetCode[]
+}
+
+model AssetCode {
+  id         String    @id @default(cuid())
+  assetType  AssetType
+  assetId    String
+  codeValue  String    @unique
+  label      String?
+  machineId  String?
+  machine    Machine?  @relation(fields: [machineId], references: [id])
+  createdAt  DateTime  @default(now())
+
+  @@index([assetType, assetId])
+}
+
+model WorkInstruction {
+  id          String               @id @default(cuid())
+  machineId   String
+  machine     Machine              @relation(fields: [machineId], references: [id])
+  title       String
+  createdById String?
+  createdAt   DateTime             @default(now())
+  versions    InstructionVersion[]
+
+  @@index([machineId])
+}
+
+model InstructionVersion {
+  id                String                   @id @default(cuid())
+  workInstructionId String
+  workInstruction   WorkInstruction          @relation(fields: [workInstructionId], references: [id])
+  version           Int
+  status            InstructionVersionStatus
+  content           Json
+  publishedAt       DateTime?
+  approvedById      String?
+  createdAt         DateTime                 @default(now())
+
+  @@unique([workInstructionId, version])
+  @@index([workInstructionId, status])
+}
+
+model ESignature {
+  id              String           @id @default(cuid())
+  userId          String
+  user            User             @relation(fields: [userId], references: [id])
+  documentType    String
+  documentId      String
+  documentVersion Int
+  meaning         SignatureMeaning
+  method          SignatureMethod
+  ipAddress       String
+  deviceId        String
+  contentHash     String
+  metadata        Json?
+  signedAt        DateTime         @default(now())
+
+  @@index([documentType, documentId, signedAt])
+}
+
+model AuditEvent {
+  id          String    @id @default(cuid())
+  actorUserId String?
+  actorUser   User?     @relation("AuditActor", fields: [actorUserId], references: [id])
+  action      String
+  entityType  String
+  entityId    String
+  metadata    Json?
+  occurredAt  DateTime  @default(now())
+
+  @@index([entityType, entityId, occurredAt])
+  @@index([actorUserId])
+}
+
+model Issue {
+  id             String       @id @default(cuid())
+  reporterUserId String
+  reporter       User         @relation("IssueReporter", fields: [reporterUserId], references: [id])
+  machineId      String
+  machine        Machine      @relation(fields: [machineId], references: [id])
+  category       String
+  priority       IssuePriority
+  title          String
+  description    String
+  status         IssueStatus  @default(open)
+  createdAt      DateTime     @default(now())
+
+  @@index([machineId, status])
+  @@index([reporterUserId])
+}
+
+model UserScope {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  scopeType  ScopeType
+  scopeValue String
+  createdAt  DateTime  @default(now())
+
+  @@unique([userId, scopeType, scopeValue])
+  @@index([scopeType, scopeValue])
+  @@index([userId])
+}
