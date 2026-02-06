@@ -2,7 +2,7 @@
 
 ## Conventions
 - Base URL: `/api/v1`
-- Auth: `Authorization: Bearer <userId>:<secret>`
+- Auth: `Authorization: Bearer <access-token-jwt>`
 - Content type: `application/json`
 - Time format: ISO 8601 UTC
 - Error format:
@@ -26,6 +26,54 @@
 ```json
 { "status": "ok", "time": "2026-02-06T00:00:00.000Z" }
 ```
+
+### POST `/api/v1/auth/login`
+- Purpose: authenticate user and issue access + refresh tokens
+- Request:
+
+```json
+{
+  "email": "operator1@factory.local",
+  "secret": "1234"
+}
+```
+- Response `200`:
+
+```json
+{
+  "tokenType": "Bearer",
+  "accessToken": "<jwt>",
+  "accessTokenExpiresAt": "2026-02-06T00:15:00.000Z",
+  "refreshToken": "<opaque-refresh-token>",
+  "refreshTokenExpiresAt": "2026-02-13T00:00:00.000Z",
+  "sessionId": "sess_123",
+  "user": {
+    "id": "u_001",
+    "email": "operator1@factory.local",
+    "displayName": "Operator One",
+    "role": "operator",
+    "scopes": [{ "scopeType": "line", "scopeValue": "Line A" }]
+  }
+}
+```
+- Errors: `401 INVALID_CREDENTIALS`
+
+### POST `/api/v1/auth/refresh`
+- Purpose: rotate refresh token and issue new token pair
+- Request:
+
+```json
+{
+  "refreshToken": "<opaque-refresh-token>"
+}
+```
+- Response `200`: same shape as `/auth/login`
+- Errors: `401 INVALID_REFRESH_TOKEN`
+
+### POST `/api/v1/auth/logout`
+- Purpose: revoke current session (access token becomes unusable)
+- Auth: access token required
+- Response `204`
 
 ### GET `/api/v1/scan/:assetType/:assetId`
 - Purpose: resolve QR deep link context

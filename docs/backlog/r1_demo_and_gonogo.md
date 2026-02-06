@@ -11,6 +11,10 @@ Demonstrate the regulated thin slice from operator and supervisor perspectives w
 
 ## Demo Script
 
+### Step 0: Authenticate and obtain access token
+- Call `POST /api/v1/auth/login` with operator credentials.
+- Expected: access token + refresh token + session id returned.
+
 ### Step 1: Operator scans in-scope asset
 - Call `GET /api/v1/scan/machine/M-100` with operator bearer token.
 - Expected: 200 response with asset context and current instruction.

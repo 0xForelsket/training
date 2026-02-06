@@ -1,8 +1,9 @@
 import { NextFunction, Request, Response } from "express";
 import { prisma } from "../lib/prisma.js";
 import { AppError } from "../lib/errors.js";
+import { verifyAccessToken } from "../auth/tokens.js";
 
-function parseAuthorizationHeader(header?: string): { userId: string; secret: string } {
+function parseAuthorizationHeader(header?: string): string {
   if (!header) {
     throw new AppError(401, "UNAUTHORIZED", "Missing Authorization header");
   }
@@ -12,39 +13,46 @@ function parseAuthorizationHeader(header?: string): { userId: string; secret: st
     throw new AppError(401, "UNAUTHORIZED", "Authorization header must use Bearer token");
   }
 
-  const separatorIndex = token.indexOf(":");
-  if (separatorIndex < 1 || separatorIndex === token.length - 1) {
-    throw new AppError(401, "UNAUTHORIZED", "Bearer token must be formatted as <userId>:<secret>");
+  if (!token.trim()) {
+    throw new AppError(401, "UNAUTHORIZED", "Bearer token is missing");
   }
 
-  return {
-    userId: token.slice(0, separatorIndex),
-    secret: token.slice(separatorIndex + 1)
-  };
+  return token;
 }
 
 export async function authenticate(req: Request, _res: Response, next: NextFunction): Promise<void> {
   try {
-    const { userId, secret } = parseAuthorizationHeader(req.header("authorization"));
+    const token = parseAuthorizationHeader(req.header("authorization"));
+    const claims = await verifyAccessToken(token);
 
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-      include: { scopes: true }
+    const session = await prisma.authSession.findUnique({
+      where: { id: claims.sid },
+      include: {
+        user: {
+          include: {
+            scopes: true
+          }
+        }
+      }
     });
 
-    if (!user || user.authSecret !== secret) {
-      throw new AppError(401, "UNAUTHORIZED", "Invalid credentials");
+    if (!session || session.revokedAt || session.expiresAt <= new Date()) {
+      throw new AppError(401, "UNAUTHORIZED", "Session is not active");
+    }
+
+    if (session.user.id !== claims.sub) {
+      throw new AppError(401, "UNAUTHORIZED", "Token subject does not match session owner");
     }
 
     req.auth = {
+      sessionId: session.id,
       user: {
-        id: user.id,
-        email: user.email,
-        displayName: user.displayName,
-        role: user.role,
-        authSecret: user.authSecret
+        id: session.user.id,
+        email: session.user.email,
+        displayName: session.user.displayName,
+        role: session.user.role
       },
-      scopes: user.scopes.map((scope) => ({
+      scopes: session.user.scopes.map((scope) => ({
         scopeType: scope.scopeType,
         scopeValue: scope.scopeValue
       }))

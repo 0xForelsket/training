@@ -98,19 +98,25 @@ workInstructionRouter.post(
     const body = signatureBodySchema.parse(req.body);
     const meaning = normalizeMeaning(body.meaning);
 
-    const instruction = await prisma.workInstruction.findUnique({
-      where: { id: instructionId },
-      include: {
-        machine: true,
-        versions: {
-          where: { status: InstructionVersionStatus.published },
-          orderBy: { version: "desc" },
-          take: 1
+    const [currentUser, instruction] = await Promise.all([
+      prisma.user.findUnique({
+        where: { id: auth.user.id },
+        select: { authSecret: true }
+      }),
+      prisma.workInstruction.findUnique({
+        where: { id: instructionId },
+        include: {
+          machine: true,
+          versions: {
+            where: { status: InstructionVersionStatus.published },
+            orderBy: { version: "desc" },
+            take: 1
+          }
         }
-      }
-    });
+      })
+    ]);
 
-    if (auth.user.authSecret !== body.credential) {
+    if (!currentUser || currentUser.authSecret !== body.credential) {
       throw new AppError(401, "REAUTH_FAILED", "Signature re-authentication failed");
     }
 

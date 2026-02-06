@@ -8,30 +8,65 @@ import {
   getInMemoryNotificationJobs
 } from "../src/services/notification-queue.js";
 
-function authHeader(userId: string, secret: string): string {
-  return `Bearer ${userId}:${secret}`;
+interface LoginResponse {
+  accessToken: string;
+  refreshToken: string;
+  sessionId: string;
 }
 
-describe("R1 thin slice with auth and scoped RBAC", () => {
-  let operatorId = "";
-  let supervisorId = "";
-  let outsiderId = "";
+function bearer(accessToken: string): string {
+  return `Bearer ${accessToken}`;
+}
+
+async function login(email: string, secret: string): Promise<LoginResponse> {
+  const response = await request(app).post("/api/v1/auth/login").send({ email, secret }).expect(200);
+
+  return {
+    accessToken: response.body.accessToken,
+    refreshToken: response.body.refreshToken,
+    sessionId: response.body.sessionId
+  };
+}
+
+describe("R1 thin slice with session tokens and scoped RBAC", () => {
   let instructionId = "";
+  let operatorAccessToken = "";
+  let operatorRefreshToken = "";
+  let supervisorAccessToken = "";
+  let outsiderAccessToken = "";
 
   beforeAll(async () => {
     const seed = await seedDatabase();
-    operatorId = seed.operatorId;
-    supervisorId = seed.supervisorId;
-    outsiderId = seed.outsiderId;
     instructionId = seed.instructionId;
   });
 
-  beforeEach(() => {
+  beforeEach(async () => {
     clearInMemoryNotificationJobs();
+
+    const operator = await login("operator1@factory.local", "1234");
+    operatorAccessToken = operator.accessToken;
+    operatorRefreshToken = operator.refreshToken;
+
+    const supervisor = await login("supervisor1@factory.local", "9999");
+    supervisorAccessToken = supervisor.accessToken;
+
+    const outsider = await login("operator2@factory.local", "2222");
+    outsiderAccessToken = outsider.accessToken;
   });
 
   afterAll(async () => {
     await prisma.$disconnect();
+  });
+
+  it("issues tokens via login endpoint", async () => {
+    const response = await request(app)
+      .post("/api/v1/auth/login")
+      .send({ email: "operator1@factory.local", secret: "1234" })
+      .expect(200);
+
+    expect(response.body.tokenType).toBe("Bearer");
+    expect(response.body.accessToken).toBeTruthy();
+    expect(response.body.refreshToken).toBeTruthy();
   });
 
   it("rejects requests with missing auth header", async () => {
@@ -41,7 +76,7 @@ describe("R1 thin slice with auth and scoped RBAC", () => {
   it("resolves scan context for an in-scope user", async () => {
     const response = await request(app)
       .get("/api/v1/scan/machine/M-100")
-      .set("Authorization", authHeader(operatorId, "1234"))
+      .set("Authorization", bearer(operatorAccessToken))
       .expect(200);
 
     expect(response.body.asset.id).toBe("M-100");
@@ -51,14 +86,14 @@ describe("R1 thin slice with auth and scoped RBAC", () => {
   it("blocks out-of-scope user from line-restricted asset", async () => {
     await request(app)
       .get("/api/v1/scan/machine/M-100")
-      .set("Authorization", authHeader(outsiderId, "2222"))
+      .set("Authorization", bearer(outsiderAccessToken))
       .expect(403);
   });
 
   it("returns published work instruction details for in-scope user", async () => {
     const response = await request(app)
       .get(`/api/v1/work-instructions/${instructionId}`)
-      .set("Authorization", authHeader(operatorId, "1234"))
+      .set("Authorization", bearer(operatorAccessToken))
       .expect(200);
 
     expect(response.body.publishedVersion.version).toBe(3);
@@ -68,7 +103,7 @@ describe("R1 thin slice with auth and scoped RBAC", () => {
   it("creates signature with re-auth and writes audit event", async () => {
     const signResponse = await request(app)
       .post(`/api/v1/work-instructions/${instructionId}/signatures`)
-      .set("Authorization", authHeader(operatorId, "1234"))
+      .set("Authorization", bearer(operatorAccessToken))
       .send({
         method: "pin",
         credential: "1234",
@@ -81,7 +116,7 @@ describe("R1 thin slice with auth and scoped RBAC", () => {
 
     const auditResponse = await request(app)
       .get("/api/v1/audit-events")
-      .set("Authorization", authHeader(supervisorId, "9999"))
+      .set("Authorization", bearer(supervisorAccessToken))
       .query({ entityType: "work_instruction", entityId: instructionId })
       .expect(200);
 
@@ -92,15 +127,15 @@ describe("R1 thin slice with auth and scoped RBAC", () => {
   it("blocks operator from audit endpoint without audit permission", async () => {
     await request(app)
       .get("/api/v1/audit-events")
-      .set("Authorization", authHeader(operatorId, "1234"))
+      .set("Authorization", bearer(operatorAccessToken))
       .query({ entityType: "work_instruction", entityId: instructionId })
       .expect(403);
   });
 
-  it("creates issue and corresponding audit event", async () => {
+  it("creates issue, enqueues notification, and writes audit events", async () => {
     const issueResponse = await request(app)
       .post("/api/v1/issues")
-      .set("Authorization", authHeader(operatorId, "1234"))
+      .set("Authorization", bearer(operatorAccessToken))
       .send({
         machineId: "M-100",
         category: "safety",
@@ -116,7 +151,7 @@ describe("R1 thin slice with auth and scoped RBAC", () => {
 
     const auditResponse = await request(app)
       .get("/api/v1/audit-events")
-      .set("Authorization", authHeader(supervisorId, "9999"))
+      .set("Authorization", bearer(supervisorAccessToken))
       .query({ entityType: "issue", entityId: issueResponse.body.issueId })
       .expect(200);
 
@@ -124,11 +159,43 @@ describe("R1 thin slice with auth and scoped RBAC", () => {
     const notificationEvent = auditResponse.body.items.find(
       (item: { action: string }) => item.action === "issue.notification_enqueued"
     );
+
     expect(issueEvent).toBeTruthy();
     expect(notificationEvent).toBeTruthy();
 
     const memoryJobs = getInMemoryNotificationJobs();
     expect(memoryJobs).toHaveLength(1);
     expect(memoryJobs[0].issueId).toBe(issueResponse.body.issueId);
+  });
+
+  it("rotates refresh tokens and rejects token reuse", async () => {
+    const refreshResponse = await request(app)
+      .post("/api/v1/auth/refresh")
+      .send({ refreshToken: operatorRefreshToken })
+      .expect(200);
+
+    expect(refreshResponse.body.accessToken).toBeTruthy();
+    expect(refreshResponse.body.refreshToken).toBeTruthy();
+    expect(refreshResponse.body.refreshToken).not.toBe(operatorRefreshToken);
+
+    await request(app)
+      .post("/api/v1/auth/refresh")
+      .send({ refreshToken: operatorRefreshToken })
+      .expect(401);
+  });
+
+  it("revokes current session on logout", async () => {
+    const loginResponse = await login("operator1@factory.local", "1234");
+
+    await request(app)
+      .post("/api/v1/auth/logout")
+      .set("Authorization", bearer(loginResponse.accessToken))
+      .send({})
+      .expect(204);
+
+    await request(app)
+      .get("/api/v1/scan/machine/M-100")
+      .set("Authorization", bearer(loginResponse.accessToken))
+      .expect(401);
   });
 });

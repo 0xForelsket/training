@@ -60,10 +60,15 @@ bun run worker:notifications
 
 API base URL: `http://localhost:3000/api/v1`
 
-Auth format for protected routes:
+Auth flow:
+- Obtain tokens with `POST /api/v1/auth/login`.
+- Use access token on protected routes.
+- Rotate with `POST /api/v1/auth/refresh`.
+
+Auth header format for protected routes:
 
 ```text
-Authorization: Bearer <userId>:<secret>
+Authorization: Bearer <access-token-jwt>
 ```
 
 ## Test and Build
@@ -77,6 +82,10 @@ Tests run with `QUEUE_DRIVER=memory` automatically (`NODE_ENV=test`) so no Redis
 
 ## Thin Slice Endpoints
 - `GET /api/v1/health`
+- `POST /api/v1/auth/login`
+- `POST /api/v1/auth/refresh`
+- `POST /api/v1/auth/logout`
+- `GET /api/v1/auth/me`
 - `GET /api/v1/scan/:assetType/:assetId`
 - `GET /api/v1/work-instructions/:instructionId`
 - `POST /api/v1/work-instructions/:instructionId/signatures`

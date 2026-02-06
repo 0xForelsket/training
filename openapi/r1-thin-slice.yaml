@@ -6,10 +6,10 @@ servers:
   - url: /api/v1
 components:
   securitySchemes:
-    BearerUserSecret:
+    BearerAccessToken:
       type: http
       scheme: bearer
-      bearerFormat: userId:secret
+      bearerFormat: JWT
 paths:
   /health:
     get:
@@ -17,11 +17,70 @@ paths:
       responses:
         '200':
           description: OK
+  /auth/login:
+    post:
+      summary: Login and issue access/refresh tokens
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, secret]
+              properties:
+                email:
+                  type: string
+                  format: email
+                secret:
+                  type: string
+      responses:
+        '200':
+          description: Tokens issued
+        '401':
+          description: Invalid credentials
+  /auth/refresh:
+    post:
+      summary: Rotate refresh token and issue new token pair
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refreshToken]
+              properties:
+                refreshToken:
+                  type: string
+      responses:
+        '200':
+          description: Tokens rotated
+        '401':
+          description: Invalid refresh token
+  /auth/me:
+    get:
+      summary: Return authenticated user and scope context
+      security:
+        - BearerAccessToken: []
+      responses:
+        '200':
+          description: Authenticated context
+        '401':
+          description: Unauthorized
+  /auth/logout:
+    post:
+      summary: Revoke current session
+      security:
+        - BearerAccessToken: []
+      responses:
+        '204':
+          description: Session revoked
+        '401':
+          description: Unauthorized
   /scan/{assetType}/{assetId}:
     get:
       summary: Resolve scan context
       security:
-        - BearerUserSecret: []
+        - BearerAccessToken: []
       parameters:
         - name: assetType
           in: path
@@ -47,7 +106,7 @@ paths:
     get:
       summary: Get published instruction
       security:
-        - BearerUserSecret: []
+        - BearerAccessToken: []
       parameters:
         - name: instructionId
           in: path
@@ -65,7 +124,7 @@ paths:
     post:
       summary: Sign instruction acknowledgment
       security:
-        - BearerUserSecret: []
+        - BearerAccessToken: []
       parameters:
         - name: instructionId
           in: path
@@ -100,7 +159,7 @@ paths:
     get:
       summary: Query audit events
       security:
-        - BearerUserSecret: []
+        - BearerAccessToken: []
       parameters:
         - name: entityType
           in: query
@@ -127,7 +186,7 @@ paths:
     post:
       summary: Create issue
       security:
-        - BearerUserSecret: []
+        - BearerAccessToken: []
       requestBody:
         required: true
         content:

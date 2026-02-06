@@ -26,14 +26,15 @@ Use this as the primary execution tracker for R1. Keep statuses current as work 
 | [x] | R1-032 | Implement audit retrieval endpoint with scope filters | R1-031, R1-012 | `src/routes/audit.ts` |
 | [x] | R1-040 | Implement issue creation endpoint from scan context | R1-021, R1-012 | `src/routes/issues.ts` |
 | [x] | R1-041 | Queue notification job on issue creation | R1-040, R1-002 | `src/services/notification-queue.ts`, `src/workers/issue-notification-worker.ts`; Redis enqueue smoke test passed |
-| [x] | R1-050 | Add API integration tests for thin slice | R1-021, R1-022, R1-030, R1-032, R1-040 | `tests/thin-slice.test.ts` (7 tests passing) |
+| [x] | R1-050 | Add API integration tests for thin slice | R1-021, R1-022, R1-030, R1-032, R1-040 | `tests/thin-slice.test.ts` (10 tests passing, including token rotation/logout) |
 | [x] | R1-051 | Add validation evidence template references | R1-030, R1-031, R1-032 | `docs/validation/templates/*` + references added in `docs/spec/part11_validation_pack.md` |
 | [x] | R1-052 | Produce R1 demo script and go/no-go checklist | R1-050, R1-051 | `docs/backlog/r1_demo_and_gonogo.md` |
+| [x] | R1-060 | Replace placeholder bearer auth with signed session tokens and rotation | R1-011, R1-012 | `src/routes/auth.ts`, `src/services/session-service.ts`, `src/auth/tokens.ts`, middleware updated |
 
 ## Critical Path (Current)
 - No open critical-path items in this R1 checklist snapshot.
 
 ## Next Up
-- Replace placeholder bearer format with signed session tokens and rotation.
 - Add queue worker integration test coverage (redis driver path).
 - Execute demo and attach completed go/no-go evidence for QA sign-off.
+- Replace static PIN secrets with hashed credentials + lockout policy.

@@ -12,7 +12,6 @@ export interface AuthUser {
   email: string;
   displayName: string;
   role: string;
-  authSecret: string;
 }
 
 export interface AuthScope {
@@ -21,6 +20,7 @@ export interface AuthScope {
 }
 
 export interface AuthContext {
+  sessionId: string;
   user: AuthUser;
   scopes: AuthScope[];
 }

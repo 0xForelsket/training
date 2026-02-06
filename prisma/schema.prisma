@@ -65,6 +65,7 @@ model User {
   auditEvents   AuditEvent[] @relation("AuditActor")
   reportedIssues Issue[]     @relation("IssueReporter")
   scopes        UserScope[]
+  sessions      AuthSession[]
 }
 
 model Machine {
@@ -178,4 +179,33 @@ model UserScope {
   @@unique([userId, scopeType, scopeValue])
   @@index([scopeType, scopeValue])
   @@index([userId])
+}
+
+model AuthSession {
+  id              String         @id @default(cuid())
+  userId          String
+  user            User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt       DateTime       @default(now())
+  expiresAt       DateTime
+  revokedAt       DateTime?
+  lastRefreshedAt DateTime?
+  ipAddress       String?
+  userAgent       String?
+  refreshTokens   RefreshToken[]
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model RefreshToken {
+  id         String      @id @default(cuid())
+  sessionId  String
+  session    AuthSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  tokenHash  String      @unique
+  createdAt  DateTime    @default(now())
+  expiresAt  DateTime
+  revokedAt  DateTime?
+
+  @@index([sessionId])
+  @@index([expiresAt])
 }
