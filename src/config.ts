@@ -4,12 +4,15 @@ import { z } from "zod";
 dotenv.config();
 
 const defaultQueueDriver = process.env.NODE_ENV === "test" ? "memory" : "redis";
+const defaultRateLimitDriver = process.env.NODE_ENV === "test" ? "memory" : "redis";
 
 const envSchema = z.object({
   PORT: z.coerce.number().default(3000),
   DATABASE_URL: z.string().min(1),
   REDIS_URL: z.string().default("redis://localhost:6379"),
   QUEUE_DRIVER: z.enum(["redis", "memory"]).default(defaultQueueDriver),
+  RATE_LIMIT_DRIVER: z.enum(["redis", "memory"]).default(defaultRateLimitDriver),
+  RATE_LIMIT_REDIS_PREFIX: z.string().min(1).default("cwp:ratelimit"),
   AUTH_JWT_SECRET: z.string().min(32).default("local-dev-only-auth-secret-change-me"),
   ACCESS_TOKEN_TTL_MINUTES: z.coerce.number().int().positive().default(15),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().positive().default(7),

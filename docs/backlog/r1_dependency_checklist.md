@@ -33,10 +33,11 @@ Use this as the primary execution tracker for R1. Keep statuses current as work 
 | [x] | R1-061 | Harden credential validation (hashing, lockout, rate limiting) | R1-060 | `src/auth/secret.ts`, lockout fields in `users`, rate-limit middleware applied to login/signature routes |
 | [x] | R1-062 | Add Redis worker integration test coverage | R1-041 | `tests/redis-worker.integration.test.ts`, `bun run test:redis` passing |
 | [x] | R1-063 | Populate validation evidence pack for QA review | R1-051, R1-052 | `docs/validation/evidence/R1_*_2026-02-06.*` artifacts generated |
+| [x] | R1-064 | Back rate limiting with Redis for distributed deployments | R1-061, R1-002 | `src/middleware/rate-limit.ts`, `tests/redis-rate-limit.integration.test.ts`, `bun run test:redis` |
 
 ## Critical Path (Current)
 - No open critical-path items in this R1 checklist snapshot.
 
 ## Next Up
 - Replace temporary QA placeholders with named approvers/signatures.
-- Add distributed rate-limiter backing (Redis) for multi-instance deployment.
+- Build frontend thin slice (login, scan context, instruction, signature, issue, supervisor audit).

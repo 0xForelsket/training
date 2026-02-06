@@ -8,7 +8,7 @@ import {
   getInMemoryNotificationJobs
 } from "../src/services/notification-queue.js";
 import { env } from "../src/config.js";
-import { resetRateLimitStores } from "../src/middleware/rate-limit.js";
+import { closeRateLimitStores, resetRateLimitStores } from "../src/middleware/rate-limit.js";
 
 interface LoginResponse {
   accessToken: string;
@@ -41,7 +41,7 @@ describe("R1 thin slice with hardened auth and scoped RBAC", () => {
     const seed = await seedDatabase();
     instructionId = seed.instructionId;
 
-    resetRateLimitStores();
+    await resetRateLimitStores();
     clearInMemoryNotificationJobs();
 
     const operator = await login("operator1@factory.local", "1234");
@@ -56,6 +56,7 @@ describe("R1 thin slice with hardened auth and scoped RBAC", () => {
   });
 
   afterAll(async () => {
+    await closeRateLimitStores();
     await prisma.$disconnect();
   });
 

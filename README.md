@@ -79,7 +79,13 @@ bun run test
 bun run build
 ```
 
-Tests run with `QUEUE_DRIVER=memory` automatically (`NODE_ENV=test`) so no Redis dependency is required for CI/unit execution.
+Tests run with `QUEUE_DRIVER=memory` and `RATE_LIMIT_DRIVER=memory` automatically (`NODE_ENV=test`) so no Redis dependency is required for CI/unit execution.
+
+Redis integration checks for queue + distributed rate limiting:
+
+```bash
+bun run test:redis
+```
 
 ## Thin Slice Endpoints
 - `GET /api/v1/health`
