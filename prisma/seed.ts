@@ -1,4 +1,5 @@
 import { InstructionVersionStatus, PrismaClient } from "@prisma/client";
+import { hashSecret } from "../src/auth/secret.js";
 
 const prisma = new PrismaClient();
 
@@ -18,12 +19,18 @@ export async function seedDatabase(): Promise<{
   await prisma.machine.deleteMany();
   await prisma.user.deleteMany();
 
+  const [operatorSecret, supervisorSecret, outsiderSecret] = await Promise.all([
+    hashSecret("1234"),
+    hashSecret("9999"),
+    hashSecret("2222")
+  ]);
+
   const operator = await prisma.user.create({
     data: {
       email: "operator1@factory.local",
       displayName: "Operator One",
       role: "operator",
-      authSecret: "1234"
+      authSecret: operatorSecret
     }
   });
 
@@ -32,7 +39,7 @@ export async function seedDatabase(): Promise<{
       email: "supervisor1@factory.local",
       displayName: "Supervisor One",
       role: "supervisor",
-      authSecret: "9999"
+      authSecret: supervisorSecret
     }
   });
 
@@ -41,7 +48,7 @@ export async function seedDatabase(): Promise<{
       email: "operator2@factory.local",
       displayName: "Operator Two",
       role: "operator",
-      authSecret: "2222"
+      authSecret: outsiderSecret
     }
   });
 

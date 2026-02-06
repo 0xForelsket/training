@@ -16,3 +16,12 @@ This folder contains operational templates for Part 11 validation evidence.
 2. Fill execution metadata (owner, date, environment, approver) before test execution.
 3. Attach command output/screenshots where required.
 4. Route completed artifacts for QA sign-off and retention.
+
+## Current R1 Evidence Snapshot (2026-02-06)
+- `evidence/R1_URS_v1_2026-02-06.md`
+- `evidence/R1_FS_DS_v1_2026-02-06.md`
+- `evidence/R1_RTM_v1_2026-02-06.csv`
+- `evidence/R1_IQ_execution_2026-02-06.md`
+- `evidence/R1_OQ_execution_2026-02-06.md`
+- `evidence/R1_PQ_execution_2026-02-06.md`
+- `evidence/R1_Validation_Summary_2026-02-06.md`

@@ -7,6 +7,8 @@ import {
   clearInMemoryNotificationJobs,
   getInMemoryNotificationJobs
 } from "../src/services/notification-queue.js";
+import { env } from "../src/config.js";
+import { resetRateLimitStores } from "../src/middleware/rate-limit.js";
 
 interface LoginResponse {
   accessToken: string;
@@ -28,19 +30,18 @@ async function login(email: string, secret: string): Promise<LoginResponse> {
   };
 }
 
-describe("R1 thin slice with session tokens and scoped RBAC", () => {
+describe("R1 thin slice with hardened auth and scoped RBAC", () => {
   let instructionId = "";
   let operatorAccessToken = "";
   let operatorRefreshToken = "";
   let supervisorAccessToken = "";
   let outsiderAccessToken = "";
 
-  beforeAll(async () => {
+  beforeEach(async () => {
     const seed = await seedDatabase();
     instructionId = seed.instructionId;
-  });
 
-  beforeEach(async () => {
+    resetRateLimitStores();
     clearInMemoryNotificationJobs();
 
     const operator = await login("operator1@factory.local", "1234");
@@ -67,6 +68,38 @@ describe("R1 thin slice with session tokens and scoped RBAC", () => {
     expect(response.body.tokenType).toBe("Bearer");
     expect(response.body.accessToken).toBeTruthy();
     expect(response.body.refreshToken).toBeTruthy();
+  });
+
+  it("locks account after repeated failed login attempts", async () => {
+    for (let i = 0; i < env.AUTH_LOGIN_MAX_ATTEMPTS; i += 1) {
+      await request(app)
+        .post("/api/v1/auth/login")
+        .send({ email: "operator1@factory.local", secret: "wrong-secret" })
+        .expect(401);
+    }
+
+    const lockedResponse = await request(app)
+      .post("/api/v1/auth/login")
+      .send({ email: "operator1@factory.local", secret: "1234" })
+      .expect(423);
+
+    expect(lockedResponse.body.error.code).toBe("ACCOUNT_LOCKED");
+  });
+
+  it("rate limits repeated login attempts", async () => {
+    for (let i = 0; i < env.LOGIN_RATE_LIMIT_MAX; i += 1) {
+      await request(app)
+        .post("/api/v1/auth/login")
+        .send({ email: "attacker@factory.local", secret: "bad" })
+        .expect(401);
+    }
+
+    const rateLimited = await request(app)
+      .post("/api/v1/auth/login")
+      .send({ email: "attacker@factory.local", secret: "bad" })
+      .expect(429);
+
+    expect(rateLimited.body.error.code).toBe("RATE_LIMITED");
   });
 
   it("rejects requests with missing auth header", async () => {
@@ -98,6 +131,34 @@ describe("R1 thin slice with session tokens and scoped RBAC", () => {
 
     expect(response.body.publishedVersion.version).toBe(3);
     expect(response.body.signatureRequirement.required).toBe(true);
+  });
+
+  it("locks signature re-auth after repeated invalid credential attempts", async () => {
+    for (let i = 0; i < env.AUTH_SIGNATURE_MAX_ATTEMPTS; i += 1) {
+      await request(app)
+        .post(`/api/v1/work-instructions/${instructionId}/signatures`)
+        .set("Authorization", bearer(operatorAccessToken))
+        .send({
+          method: "pin",
+          credential: "wrong-pin",
+          meaning: "Completed By",
+          deviceId: "tablet-a-01"
+        })
+        .expect(401);
+    }
+
+    const locked = await request(app)
+      .post(`/api/v1/work-instructions/${instructionId}/signatures`)
+      .set("Authorization", bearer(operatorAccessToken))
+      .send({
+        method: "pin",
+        credential: "1234",
+        meaning: "Completed By",
+        deviceId: "tablet-a-01"
+      })
+      .expect(423);
+
+    expect(locked.body.error.code).toBe("SIGNATURE_REAUTH_LOCKED");
   });
 
   it("creates signature with re-auth and writes audit event", async () => {

@@ -19,6 +19,15 @@
 - `docs/validation/templates/PQ_template.md`
 - `docs/validation/templates/Validation_Summary_template.md`
 
+## Current Evidence Snapshot
+- `docs/validation/evidence/R1_URS_v1_2026-02-06.md`
+- `docs/validation/evidence/R1_FS_DS_v1_2026-02-06.md`
+- `docs/validation/evidence/R1_RTM_v1_2026-02-06.csv`
+- `docs/validation/evidence/R1_IQ_execution_2026-02-06.md`
+- `docs/validation/evidence/R1_OQ_execution_2026-02-06.md`
+- `docs/validation/evidence/R1_PQ_execution_2026-02-06.md`
+- `docs/validation/evidence/R1_Validation_Summary_2026-02-06.md`
+
 ## Regulated Feature Inventory (R1)
 - Instruction publication approval workflow
 - Instruction acknowledgment signatures

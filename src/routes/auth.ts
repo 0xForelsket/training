@@ -6,6 +6,9 @@ import { createSessionTokens, revokeSession, rotateSessionTokens } from "../serv
 import { createAuditEvent } from "../services/audit-service.js";
 import { authenticate } from "../middleware/auth.js";
 import { requireAuthContext } from "../auth/permissions.js";
+import { hashSecret, needsSecretRehash, verifySecret } from "../auth/secret.js";
+import { env } from "../config.js";
+import { loginRateLimit } from "../middleware/rate-limit-policies.js";
 
 const loginBodySchema = z.object({
   email: z.string().email(),
@@ -29,9 +32,17 @@ function getRequestMetadata(req: Request): { ipAddress?: string; userAgent?: str
   };
 }
 
+function addMinutes(base: Date, minutes: number): Date {
+  return new Date(base.getTime() + minutes * 60 * 1000);
+}
+
+function isLocked(lockedUntil: Date | null): boolean {
+  return Boolean(lockedUntil && lockedUntil > new Date());
+}
+
 export const authRouter = Router();
 
-authRouter.post("/auth/login", async (req, res, next) => {
+authRouter.post("/auth/login", loginRateLimit, async (req, res, next) => {
   try {
     const body = loginBodySchema.parse(req.body);
 
@@ -40,17 +51,74 @@ authRouter.post("/auth/login", async (req, res, next) => {
       include: { scopes: true }
     });
 
-    if (!user || user.authSecret !== body.secret) {
+    if (!user) {
       throw new AppError(401, "INVALID_CREDENTIALS", "Invalid credentials");
     }
 
-    const session = await createSessionTokens(prisma, user, getRequestMetadata(req));
+    if (isLocked(user.loginLockedUntil)) {
+      throw new AppError(423, "ACCOUNT_LOCKED", "Account is temporarily locked due to failed login attempts");
+    }
+
+    const credentialsValid = await verifySecret(body.secret, user.authSecret);
+
+    if (!credentialsValid) {
+      const nextAttempts = user.loginFailedAttempts + 1;
+      const reachedThreshold = nextAttempts >= env.AUTH_LOGIN_MAX_ATTEMPTS;
+      const lockedUntil = reachedThreshold ? addMinutes(new Date(), env.AUTH_LOGIN_LOCKOUT_MINUTES) : null;
+
+      await prisma.user.update({
+        where: { id: user.id },
+        data: {
+          loginFailedAttempts: reachedThreshold ? 0 : nextAttempts,
+          loginLockedUntil: lockedUntil
+        }
+      });
+
+      await createAuditEvent(prisma, {
+        actorUserId: user.id,
+        action: "auth.login_failed",
+        entityType: "user",
+        entityId: user.id,
+        metadata: {
+          failedAttempts: nextAttempts,
+          lockedUntil: lockedUntil?.toISOString() ?? null
+        }
+      });
+
+      throw new AppError(401, "INVALID_CREDENTIALS", "Invalid credentials");
+    }
+
+    const userUpdates: {
+      loginFailedAttempts?: number;
+      loginLockedUntil?: null;
+      authSecret?: string;
+    } = {};
+
+    if (user.loginFailedAttempts > 0 || user.loginLockedUntil) {
+      userUpdates.loginFailedAttempts = 0;
+      userUpdates.loginLockedUntil = null;
+    }
+
+    if (needsSecretRehash(user.authSecret)) {
+      userUpdates.authSecret = await hashSecret(body.secret);
+    }
+
+    const normalizedUser =
+      Object.keys(userUpdates).length > 0
+        ? await prisma.user.update({
+            where: { id: user.id },
+            data: userUpdates,
+            include: { scopes: true }
+          })
+        : user;
+
+    const session = await createSessionTokens(prisma, normalizedUser, getRequestMetadata(req));
 
     await createAuditEvent(prisma, {
-      actorUserId: user.id,
+      actorUserId: normalizedUser.id,
       action: "auth.login",
       entityType: "user",
-      entityId: user.id,
+      entityId: normalizedUser.id,
       metadata: {
         sessionId: session.sessionId
       }

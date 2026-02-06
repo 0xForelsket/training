@@ -64,6 +64,7 @@ Auth flow:
 - Obtain tokens with `POST /api/v1/auth/login`.
 - Use access token on protected routes.
 - Rotate with `POST /api/v1/auth/refresh`.
+- Login and signature re-auth are rate-limited and lock temporarily after repeated failures.
 
 Auth header format for protected routes:
 

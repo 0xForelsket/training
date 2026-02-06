@@ -20,7 +20,7 @@ export interface NotificationEnqueueResult {
   driver: "redis" | "memory";
 }
 
-const issueNotificationQueueName = "issue-notifications";
+export const ISSUE_NOTIFICATION_QUEUE_NAME = "issue-notifications";
 
 let issueNotificationQueue: Queue<IssueCreatedNotificationPayload> | null = null;
 
@@ -28,7 +28,7 @@ const inMemoryJobs: InMemoryIssueNotificationJob[] = [];
 
 function getRedisQueue(): Queue<IssueCreatedNotificationPayload> {
   if (!issueNotificationQueue) {
-    issueNotificationQueue = new Queue<IssueCreatedNotificationPayload>(issueNotificationQueueName, {
+    issueNotificationQueue = new Queue<IssueCreatedNotificationPayload>(ISSUE_NOTIFICATION_QUEUE_NAME, {
       connection: getRedisConnectionOptions(),
       defaultJobOptions: {
         attempts: 3,
@@ -43,6 +43,15 @@ function getRedisQueue(): Queue<IssueCreatedNotificationPayload> {
   }
 
   return issueNotificationQueue;
+}
+
+export async function clearRedisNotificationQueue(): Promise<void> {
+  if (env.QUEUE_DRIVER !== "redis") {
+    return;
+  }
+
+  const queue = getRedisQueue();
+  await queue.obliterate({ force: true });
 }
 
 export async function enqueueIssueCreatedNotification(

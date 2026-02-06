@@ -7,6 +7,9 @@ import { sha256 } from "../lib/hash.js";
 import { createAuditEvent } from "../services/audit-service.js";
 import { requirePermission } from "../middleware/rbac.js";
 import { assertLineScope, requireAuthContext } from "../auth/permissions.js";
+import { verifySecret } from "../auth/secret.js";
+import { env } from "../config.js";
+import { signatureReauthRateLimit } from "../middleware/rate-limit-policies.js";
 
 const getParamsSchema = z.object({
   instructionId: z.string().min(1)
@@ -38,6 +41,10 @@ function normalizeMeaning(input: string): SignatureMeaning {
     throw new AppError(400, "INVALID_SIGNATURE_MEANING", `Unsupported signature meaning: ${input}`);
   }
   return mapped;
+}
+
+function addMinutes(base: Date, minutes: number): Date {
+  return new Date(base.getTime() + minutes * 60 * 1000);
 }
 
 export const workInstructionRouter = Router();
@@ -91,6 +98,7 @@ workInstructionRouter.get("/work-instructions/:instructionId", requirePermission
 workInstructionRouter.post(
   "/work-instructions/:instructionId/signatures",
   requirePermission("signature:create"),
+  signatureReauthRateLimit,
   async (req, res, next) => {
   try {
     const auth = requireAuthContext(req);
@@ -101,7 +109,11 @@ workInstructionRouter.post(
     const [currentUser, instruction] = await Promise.all([
       prisma.user.findUnique({
         where: { id: auth.user.id },
-        select: { authSecret: true }
+        select: {
+          authSecret: true,
+          signatureFailedAttempts: true,
+          signatureLockedUntil: true
+        }
       }),
       prisma.workInstruction.findUnique({
         where: { id: instructionId },
@@ -116,12 +128,54 @@ workInstructionRouter.post(
       })
     ]);
 
-    if (!currentUser || currentUser.authSecret !== body.credential) {
+    if (!currentUser) {
+      throw new AppError(401, "REAUTH_FAILED", "Signature re-authentication failed");
+    }
+
+    if (currentUser.signatureLockedUntil && currentUser.signatureLockedUntil > new Date()) {
+      throw new AppError(423, "SIGNATURE_REAUTH_LOCKED", "Signature re-authentication is temporarily locked");
+    }
+
+    const credentialsValid = await verifySecret(body.credential, currentUser.authSecret);
+    if (!credentialsValid) {
+      const nextAttempts = currentUser.signatureFailedAttempts + 1;
+      const reachedThreshold = nextAttempts >= env.AUTH_SIGNATURE_MAX_ATTEMPTS;
+      const lockedUntil = reachedThreshold ? addMinutes(new Date(), env.AUTH_SIGNATURE_LOCKOUT_MINUTES) : null;
+
+      await prisma.user.update({
+        where: { id: auth.user.id },
+        data: {
+          signatureFailedAttempts: reachedThreshold ? 0 : nextAttempts,
+          signatureLockedUntil: lockedUntil
+        }
+      });
+
+      await createAuditEvent(prisma, {
+        actorUserId: auth.user.id,
+        action: "signature.reauth_failed",
+        entityType: "work_instruction",
+        entityId: instructionId,
+        metadata: {
+          failedAttempts: nextAttempts,
+          lockedUntil: lockedUntil?.toISOString() ?? null
+        }
+      });
+
       throw new AppError(401, "REAUTH_FAILED", "Signature re-authentication failed");
     }
 
     if (!instruction) {
       throw new AppError(404, "INSTRUCTION_NOT_FOUND", `Instruction ${instructionId} not found`);
+    }
+
+    if (currentUser.signatureFailedAttempts > 0 || currentUser.signatureLockedUntil) {
+      await prisma.user.update({
+        where: { id: auth.user.id },
+        data: {
+          signatureFailedAttempts: 0,
+          signatureLockedUntil: null
+        }
+      });
     }
 
     const publishedVersion = instruction.versions[0];

@@ -55,17 +55,21 @@ enum IssuePriority {
 }
 
 model User {
-  id            String       @id @default(cuid())
-  email         String       @unique
-  displayName   String
-  role          String
-  authSecret    String
-  createdAt     DateTime     @default(now())
-  signatures    ESignature[]
-  auditEvents   AuditEvent[] @relation("AuditActor")
-  reportedIssues Issue[]     @relation("IssueReporter")
-  scopes        UserScope[]
-  sessions      AuthSession[]
+  id                    String       @id @default(cuid())
+  email                 String       @unique
+  displayName           String
+  role                  String
+  authSecret            String
+  loginFailedAttempts   Int          @default(0)
+  loginLockedUntil      DateTime?
+  signatureFailedAttempts Int        @default(0)
+  signatureLockedUntil  DateTime?
+  createdAt             DateTime     @default(now())
+  signatures            ESignature[]
+  auditEvents           AuditEvent[] @relation("AuditActor")
+  reportedIssues        Issue[]      @relation("IssueReporter")
+  scopes                UserScope[]
+  sessions              AuthSession[]
 }
 
 model Machine {

@@ -57,6 +57,7 @@
 }
 ```
 - Errors: `401 INVALID_CREDENTIALS`
+- Additional security errors: `423 ACCOUNT_LOCKED`, `429 RATE_LIMITED`
 
 ### POST `/api/v1/auth/refresh`
 - Purpose: rotate refresh token and issue new token pair
@@ -153,6 +154,8 @@
   - `400 INVALID_SIGNATURE_MEANING`
   - `401 UNAUTHORIZED`
   - `401 REAUTH_FAILED`
+  - `423 SIGNATURE_REAUTH_LOCKED`
+  - `429 RATE_LIMITED`
   - `403 FORBIDDEN`
   - `409 NO_PUBLISHED_VERSION`
 

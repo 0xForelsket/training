@@ -38,6 +38,10 @@ paths:
           description: Tokens issued
         '401':
           description: Invalid credentials
+        '423':
+          description: Account locked
+        '429':
+          description: Rate limited
   /auth/refresh:
     post:
       summary: Rotate refresh token and issue new token pair
@@ -153,6 +157,10 @@ paths:
           description: Signature created
         '401':
           description: Unauthorized or re-auth failed
+        '423':
+          description: Signature re-authentication locked
+        '429':
+          description: Rate limited
         '403':
           description: Forbidden
   /audit-events:
