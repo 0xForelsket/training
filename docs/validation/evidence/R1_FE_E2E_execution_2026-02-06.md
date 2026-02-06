@@ -2,10 +2,16 @@
 
 ## Objective
 Validate end-to-end R1 workflows across:
-- Operator checklist submission
-- Operator issue capture
+- Operator checklist submission (via `Checklists` tab + confirmation modal)
+- Operator issue capture (via `Report Issue` sheet)
 - Supervisor issue assignment and resolution
-- Factory feed post publishing
+- Factory feed post publishing (`Publish` action)
+
+## UX Language Alignment (Current UI)
+- Camera fallback alert text: `Camera unavailable`
+- Tab labels: `Instructions`, `Issues`, `Checklists`
+- Feed submit action: `Publish`
+- Status labels: title-case humanized values (for example `Resolved`)
 
 ## Environment
 - Date: 2026-02-06
