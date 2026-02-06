@@ -3,9 +3,10 @@ import { useQuery } from "@tanstack/react-query";
 import dayjs from "dayjs";
 import Papa from "papaparse";
 import { useSearchParams } from "react-router-dom";
-import { Download, FileClock, LoaderCircle, Search } from "lucide-react";
+import { Download, FileClock, Search } from "lucide-react";
 import { useAuth } from "@/app/auth-context";
 import { isApiRequestError } from "@/lib/api-error";
+import { entityTypeLabel } from "@/lib/labels";
 import type { AuditEventItem, AuditEventsResponse } from "@/lib/api-types";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -20,6 +21,7 @@ import {
   SelectTrigger,
   SelectValue
 } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
   TableBody,
@@ -97,7 +99,7 @@ export function AuditPage(): ReactElement {
     }
 
     if (isApiRequestError(auditQuery.error)) {
-      return `${auditQuery.error.code}: ${auditQuery.error.message}`;
+      return auditQuery.error.message;
     }
 
     return "Unexpected error while querying audit events.";
@@ -156,19 +158,15 @@ export function AuditPage(): ReactElement {
 
   return (
     <div className="space-y-6">
-      <section className="ui-surface px-5 py-5 md:px-6">
-        <p className="ui-kicker">Supervisor Workflow</p>
-        <h1 className="ui-page-title mt-2">Audit Timeline</h1>
-        <p className="ui-subtitle mt-2 max-w-2xl">Filter and export append-only records by entity scope.</p>
-      </section>
+      <h1 className="text-xl font-semibold text-zinc-950">Audit</h1>
 
-      <Card className="ui-surface-strong">
+      <Card>
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-zinc-950">
+          <CardTitle className="flex items-center gap-2">
             <FileClock className="h-5 w-5" />
             Query Filters
           </CardTitle>
-          <CardDescription>Set entity + range filters, then run query.</CardDescription>
+          <CardDescription>Set entity scope and date range, then run the query.</CardDescription>
         </CardHeader>
         <CardContent>
           <form className="grid gap-4 md:grid-cols-3 xl:grid-cols-6" onSubmit={handleFiltersSubmit}>
@@ -187,8 +185,8 @@ export function AuditPage(): ReactElement {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="work_instruction">work_instruction</SelectItem>
-                  <SelectItem value="issue">issue</SelectItem>
+                  <SelectItem value="work_instruction">{entityTypeLabel("work_instruction")}</SelectItem>
+                  <SelectItem value="issue">{entityTypeLabel("issue")}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -199,7 +197,7 @@ export function AuditPage(): ReactElement {
                 id="entity-id"
                 value={filters.entityId}
                 onChange={(event) => setFilters((previous) => ({ ...previous, entityId: event.target.value }))}
-                placeholder="wi_123 or issue id"
+                placeholder="Enter an entity ID"
                 required
               />
             </div>
@@ -210,7 +208,7 @@ export function AuditPage(): ReactElement {
                 id="action"
                 value={filters.action}
                 onChange={(event) => setFilters((previous) => ({ ...previous, action: event.target.value }))}
-                placeholder="signature.created"
+                placeholder="e.g. signature.created"
               />
             </div>
 
@@ -255,28 +253,35 @@ export function AuditPage(): ReactElement {
         </CardContent>
       </Card>
 
+      {!submittedFilters.entityId && !auditQuery.data ? (
+        <div className="rounded-lg border border-dashed border-zinc-300 bg-white px-6 py-10 text-center">
+          <FileClock className="mx-auto h-8 w-8 text-zinc-400" />
+          <p className="mt-3 text-sm text-zinc-600">Enter an entity ID above and run the query to view audit events.</p>
+        </div>
+      ) : null}
+
       {auditQuery.isFetching ? (
-        <Card className="ui-surface">
-          <CardContent className="flex items-center gap-3 py-8 text-zinc-700">
-            <LoaderCircle className="h-5 w-5 animate-spin" />
-            Loading audit events...
+        <Card>
+          <CardContent className="space-y-3 py-6">
+            <Skeleton className="h-5 w-40" />
+            <Skeleton className="h-64 w-full" />
           </CardContent>
         </Card>
       ) : null}
 
       {errorMessage ? (
-        <Alert variant="destructive" className="border-red-300 bg-red-50 text-red-900">
+        <Alert variant="destructive">
           <AlertTitle>Audit query failed</AlertTitle>
           <AlertDescription>{errorMessage}</AlertDescription>
         </Alert>
       ) : null}
 
       {auditQuery.data ? (
-        <Card className="ui-surface-strong">
+        <Card>
           <CardHeader className="flex flex-row items-center justify-between gap-3">
             <div>
-              <CardTitle className="text-zinc-950">Results</CardTitle>
-              <CardDescription>{auditQuery.data.items.length} row(s) returned</CardDescription>
+              <CardTitle>Results</CardTitle>
+              <CardDescription>{auditQuery.data.items.length} event{auditQuery.data.items.length === 1 ? "" : "s"} found</CardDescription>
             </div>
             <Button variant="outline" className="gap-2" onClick={exportCsv} disabled={auditQuery.data.items.length === 0}>
               <Download className="h-4 w-4" />
@@ -285,11 +290,11 @@ export function AuditPage(): ReactElement {
           </CardHeader>
           <CardContent>
             {auditQuery.data.items.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-zinc-900/20 bg-zinc-50 p-8 text-center text-sm text-zinc-600">
-                No events matched this filter.
+              <div className="rounded-lg border border-dashed border-zinc-300 px-4 py-8 text-center text-sm text-zinc-500">
+                No events matched this filter. Try adjusting the date range or action.
               </div>
             ) : (
-              <div className="overflow-x-auto rounded-xl border border-zinc-900/15 bg-white">
+              <div className="overflow-x-auto rounded-lg border border-zinc-200">
                 <Table>
                   <TableHeader>
                     <TableRow>
@@ -304,18 +309,18 @@ export function AuditPage(): ReactElement {
                     {auditQuery.data.items.map((item: AuditEventItem) => (
                       <TableRow key={item.id}>
                         <TableCell className="whitespace-nowrap text-xs text-zinc-600">
-                          {dayjs(item.occurredAt).format("YYYY-MM-DD HH:mm:ss")}
+                          {dayjs(item.occurredAt).format("MMM D, YYYY h:mm A")}
                         </TableCell>
                         <TableCell>
-                          <Badge variant="secondary" className="font-mono text-[11px]">
+                          <Badge variant="secondary" className="text-[11px]">
                             {item.action}
                           </Badge>
                         </TableCell>
-                        <TableCell className="font-mono text-xs">{item.actorUserId ?? "system"}</TableCell>
+                        <TableCell className="text-xs">{item.actorUserId ?? "system"}</TableCell>
                         <TableCell className="text-xs">
-                          {item.entityType}:{item.entityId}
+                          {entityTypeLabel(item.entityType)}: {item.entityId}
                         </TableCell>
-                        <TableCell className="max-w-[260px] truncate font-mono text-xs text-zinc-600">
+                        <TableCell className="max-w-[260px] truncate font-mono text-xs text-zinc-500">
                           {JSON.stringify(item.metadata)}
                         </TableCell>
                       </TableRow>

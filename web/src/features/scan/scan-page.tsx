@@ -17,7 +17,6 @@ import {
   CameraOff,
   CheckCircle2,
   ClipboardList,
-  LoaderCircle,
   QrCode,
   RefreshCw,
   ScanLine,
@@ -29,7 +28,15 @@ import { useAuth } from "@/app/auth-context";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -40,9 +47,19 @@ import {
   SelectValue
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "@/components/ui/sheet";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import { isApiRequestError } from "@/lib/api-error";
+import { assetTypeLabel, issueStatusLabel, priorityLabel } from "@/lib/labels";
 import type {
   AssetType,
   FormListResponse,
@@ -183,21 +200,20 @@ export function ScanPage(): ReactElement {
   const queryClient = useQueryClient();
 
   const [assetType, setAssetType] = useState<AssetType>("machine");
-  const [assetId, setAssetId] = useState("M-100");
-  const [submittedTarget, setSubmittedTarget] = useState<ScanTarget>({
-    mode: "asset",
-    assetType: "machine",
-    assetId: "M-100"
-  });
+  const [assetId, setAssetId] = useState("");
+  const [submittedTarget, setSubmittedTarget] = useState<ScanTarget | null>(null);
 
   const [activeTab, setActiveTab] = useState("instructions");
   const [issueStatusFilter, setIssueStatusFilter] = useState<IssueStatusFilter>("all");
   const [issueStatusDrafts, setIssueStatusDrafts] = useState<Record<string, IssueStatusValue>>({});
 
-  const [category, setCategory] = useState("safety");
-  const [priority, setPriority] = useState<IssuePriority>("high");
-  const [title, setTitle] = useState("Guard appears loose");
-  const [description, setDescription] = useState("Observed movement near left guard during startup checks.");
+  const [category, setCategory] = useState("");
+  const [priority, setPriority] = useState<IssuePriority>("medium");
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [issueSheetOpen, setIssueSheetOpen] = useState(false);
+  const [confirmStatusChange, setConfirmStatusChange] = useState<{ issue: IssueListItem; nextStatus: IssueStatusValue } | null>(null);
+  const [confirmChecklistSubmit, setConfirmChecklistSubmit] = useState(false);
 
   const [selectedTemplateId, setSelectedTemplateId] = useState("");
   const [formValuesByTemplate, setFormValuesByTemplate] = useState<Record<string, Record<string, string>>>({});
@@ -221,7 +237,11 @@ export function ScanPage(): ReactElement {
 
   const scanQuery = useQuery({
     queryKey: ["scan-context", submittedTarget],
+    enabled: submittedTarget !== null,
     queryFn: async () => {
+      if (!submittedTarget) {
+        throw new Error("No scan target");
+      }
       const path =
         submittedTarget.mode === "asset"
           ? `/scan/${submittedTarget.assetType}/${submittedTarget.assetId}`
@@ -230,7 +250,7 @@ export function ScanPage(): ReactElement {
       writeCachedScanContext(submittedTarget, response);
       return response;
     },
-    initialData: () => readCachedScanContext(submittedTarget) ?? undefined,
+    initialData: () => (submittedTarget ? readCachedScanContext(submittedTarget) ?? undefined : undefined),
     staleTime: 30_000
   });
 
@@ -301,19 +321,21 @@ export function ScanPage(): ReactElement {
       }),
     onSuccess: (data) => {
       if (data.operationReplayed) {
-        toast.info(`Issue ${data.issueId} already synced`, {
-          description: "Duplicate operation replayed safely."
+        toast.info("Issue already synced", {
+          description: "Duplicate operation was replayed safely."
         });
       } else {
-        toast.success(`Issue ${data.issueId} created`, {
+        toast.success("Issue created", {
           description: data.notificationQueued
-            ? `Notification queued via ${data.notificationDriver ?? "queue"}`
-            : "Issue created, but notification queue did not confirm enqueue."
+            ? "Notification has been queued."
+            : "Issue created successfully."
         });
       }
 
       setTitle("");
       setDescription("");
+      setCategory("");
+      setIssueSheetOpen(false);
       setActiveTab("issues");
       void queryClient.invalidateQueries({ queryKey: ["machine-issues", machineId] });
     }
@@ -336,12 +358,12 @@ export function ScanPage(): ReactElement {
       }),
     onSuccess: (data) => {
       if (data.operationReplayed) {
-        toast.info(`Checklist ${data.submissionId} already synced`, {
-          description: "Duplicate operation replayed safely."
+        toast.info("Checklist already synced", {
+          description: "Duplicate operation was replayed safely."
         });
       } else {
-        toast.success(`Checklist submitted`, {
-          description: `Submission ${data.submissionId} stored with ${data.valuesStored} value(s).`
+        toast.success("Checklist submitted", {
+          description: `${data.valuesStored} value${data.valuesStored === 1 ? "" : "s"} recorded.`
         });
       }
       void queryClient.invalidateQueries({ queryKey: ["machine-forms", machineId] });
@@ -355,14 +377,14 @@ export function ScanPage(): ReactElement {
         body: { assigneeUserId: payload.assigneeUserId }
       }),
     onSuccess: (data) => {
-      toast.success(`Issue assigned`, {
-        description: `${data.issueId} -> ${data.assignee?.displayName ?? "Unassigned"}`
+      toast.success("Issue assigned", {
+        description: `Assigned to ${data.assignee?.displayName ?? "Unassigned"}`
       });
       void queryClient.invalidateQueries({ queryKey: ["machine-issues", machineId] });
     },
     onError: (error) => {
       if (isApiRequestError(error)) {
-        toast.error(`Assignment failed: ${error.code}`, {
+        toast.error("Assignment failed", {
           description: error.message
         });
         return;
@@ -383,14 +405,14 @@ export function ScanPage(): ReactElement {
         }
       }),
     onSuccess: (data) => {
-      toast.success(`Issue status updated`, {
-        description: `${data.issueId} is now ${data.status}`
+      toast.success("Status updated", {
+        description: `Issue is now ${issueStatusLabel(data.status)}`
       });
       void queryClient.invalidateQueries({ queryKey: ["machine-issues", machineId] });
     },
     onError: (error) => {
       if (isApiRequestError(error)) {
-        toast.error(`Status update failed: ${error.code}`, {
+        toast.error("Status update failed", {
           description: error.message
         });
         return;
@@ -630,7 +652,7 @@ export function ScanPage(): ReactElement {
     }
 
     if (isApiRequestError(scanQuery.error)) {
-      return `${scanQuery.error.code}: ${scanQuery.error.message}`;
+      return scanQuery.error.message;
     }
 
     return "Unexpected error while resolving scan context.";
@@ -642,7 +664,7 @@ export function ScanPage(): ReactElement {
     }
 
     if (isApiRequestError(issuesQuery.error)) {
-      return `${issuesQuery.error.code}: ${issuesQuery.error.message}`;
+      return issuesQuery.error.message;
     }
 
     return "Unexpected error while loading issues.";
@@ -654,7 +676,7 @@ export function ScanPage(): ReactElement {
     }
 
     if (isApiRequestError(formsQuery.error)) {
-      return `${formsQuery.error.code}: ${formsQuery.error.message}`;
+      return formsQuery.error.message;
     }
 
     return "Unexpected error while loading checklists.";
@@ -718,7 +740,7 @@ export function ScanPage(): ReactElement {
       }
 
       if (isApiRequestError(error)) {
-        toast.error(`Issue creation failed: ${error.code}`, {
+        toast.error("Issue creation failed", {
           description: error.message
         });
         return;
@@ -842,7 +864,7 @@ export function ScanPage(): ReactElement {
       }
 
       if (isApiRequestError(error)) {
-        toast.error(`Checklist submission failed: ${error.code}`, {
+        toast.error("Checklist submission failed", {
           description: error.message
         });
         return;
@@ -865,16 +887,38 @@ export function ScanPage(): ReactElement {
     });
   }
 
-  async function handleIssueStatusUpdate(issue: IssueListItem): Promise<void> {
+  function handleIssueStatusUpdate(issue: IssueListItem): void {
     const nextStatus = issueStatusDrafts[issue.issueId] ?? issue.status;
     if (nextStatus === issue.status) {
       return;
     }
 
-    await issueStatusMutation.mutateAsync({
+    if (nextStatus === "closed" || nextStatus === "resolved") {
+      setConfirmStatusChange({ issue, nextStatus });
+      return;
+    }
+
+    void issueStatusMutation.mutateAsync({
       issueId: issue.issueId,
       status: nextStatus
     });
+  }
+
+  async function executeStatusChange(): Promise<void> {
+    if (!confirmStatusChange) {
+      return;
+    }
+
+    await issueStatusMutation.mutateAsync({
+      issueId: confirmStatusChange.issue.issueId,
+      status: confirmStatusChange.nextStatus
+    });
+    setConfirmStatusChange(null);
+  }
+
+  async function executeChecklistSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+    setConfirmChecklistSubmit(true);
   }
 
   function renderChecklistField(field: FormTemplateField): ReactElement {
@@ -941,511 +985,545 @@ export function ScanPage(): ReactElement {
 
   return (
     <div className="space-y-6">
-      <section className="ui-surface px-5 py-5 md:px-6">
-        <p className="ui-kicker">Operator Workflow</p>
-        <h1 className="ui-page-title mt-2">Scan & Execute</h1>
-        <p className="ui-subtitle mt-2 max-w-2xl">
-          Resolve machine context, open instructions, execute checklists, and coordinate issue lifecycle with online/offline continuity.
-        </p>
-      </section>
-
-      <Card className={`border ${isOnline ? "border-emerald-300 bg-emerald-50" : "border-amber-300 bg-amber-50"}`}>
-        <CardContent className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-2 text-sm font-medium">
-            {isOnline ? <Wifi className="h-4 w-4 text-emerald-700" /> : <WifiOff className="h-4 w-4 text-amber-700" />}
-            <span className={isOnline ? "text-emerald-900" : "text-amber-900"}>
-              {isOnline ? "Online" : "Offline"} · {queuedCount} queued operation{queuedCount === 1 ? "" : "s"}
-            </span>
+      <div className="flex items-center justify-between">
+        <h1 className="text-xl font-semibold text-zinc-950">Scan</h1>
+        <div className="flex items-center gap-3">
+          {queuedCount > 0 && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              data-testid="sync-offline-queue"
+              onClick={() => void syncOfflineQueue()}
+              disabled={!isOnline || syncingQueue}
+            >
+              <RefreshCw className="mr-1 h-3.5 w-3.5" />
+              {syncingQueue ? "Syncing..." : `Sync ${queuedCount} queued`}
+            </Button>
+          )}
+          <div className="flex items-center gap-1.5 text-xs text-zinc-500">
+            {isOnline ? <Wifi className="h-3.5 w-3.5 text-emerald-600" /> : <WifiOff className="h-3.5 w-3.5 text-amber-600" />}
+            {isOnline ? "Online" : "Offline"}
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            data-testid="sync-offline-queue"
-            onClick={() => void syncOfflineQueue()}
-            disabled={!isOnline || queuedCount === 0 || syncingQueue}
-          >
-            {syncingQueue ? "Syncing..." : "Sync Now"}
-          </Button>
-        </CardContent>
-      </Card>
+        </div>
+      </div>
 
-      <div className="grid gap-6 lg:grid-cols-[1.15fr_0.85fr]">
-        <div className="space-y-6">
-          <Card className="ui-surface-strong">
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-zinc-950">
-                <ScanLine className="h-5 w-5" />
-                Scan Asset
-              </CardTitle>
-              <CardDescription>
-                Use camera QR capture or manual asset lookup.
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="flex flex-wrap gap-2">
-                {cameraActive ? (
-                  <Button type="button" variant="outline" className="gap-2" onClick={stopCameraScan} data-testid="stop-camera-scan">
-                    <CameraOff className="h-4 w-4" />
-                    Stop Camera
-                  </Button>
-                ) : (
-                  <Button type="button" variant="outline" className="gap-2" onClick={() => void startCameraScan()} data-testid="start-camera-scan">
-                    <Camera className="h-4 w-4" />
-                    Start Camera Scan
-                  </Button>
-                )}
-              </div>
-
-              <div className="overflow-hidden rounded-xl border border-zinc-900/15 bg-black/85">
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2">
+            <ScanLine className="h-5 w-5" />
+            Scan Asset
+          </CardTitle>
+          <CardDescription>Use camera QR capture or enter an asset ID manually.</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {cameraActive ? (
+            <>
+              <div className="overflow-hidden rounded-lg border border-zinc-200">
                 <video ref={videoRef} className="h-56 w-full object-cover" muted playsInline />
               </div>
+              <Button type="button" variant="outline" className="gap-2" onClick={stopCameraScan} data-testid="stop-camera-scan">
+                <CameraOff className="h-4 w-4" />
+                Stop Camera
+              </Button>
+            </>
+          ) : (
+            <Button type="button" variant="outline" className="gap-2" onClick={() => void startCameraScan()} data-testid="start-camera-scan">
+              <Camera className="h-4 w-4" />
+              Start Camera Scan
+            </Button>
+          )}
+          {/* Hidden video element for when camera is not active */}
+          {!cameraActive && <video ref={videoRef} className="hidden" muted playsInline />}
 
-              {cameraError ? (
-                <Alert variant="destructive" className="border-red-300 bg-red-50 text-red-900">
-                  <AlertTitle>Camera scan unavailable</AlertTitle>
-                  <AlertDescription>{cameraError}</AlertDescription>
-                </Alert>
-              ) : null}
-
-              {lastDetectedCode ? (
-                <p className="text-xs text-zinc-600">Last detected code: <span className="font-mono">{lastDetectedCode}</span></p>
-              ) : null}
-
-              <form className="grid gap-3 md:grid-cols-[180px_1fr_auto]" onSubmit={handleScanSubmit}>
-                <div className="space-y-2">
-                  <Label htmlFor="asset-type">Asset Type</Label>
-                  <Select value={assetType} onValueChange={(value) => setAssetType(value as AssetType)}>
-                    <SelectTrigger id="asset-type" className="w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="machine">machine</SelectItem>
-                      <SelectItem value="workstation">workstation</SelectItem>
-                      <SelectItem value="line">line</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="asset-id">Manual Asset Lookup</Label>
-                  <Input
-                    id="asset-id"
-                    value={assetId}
-                    onChange={(event) => setAssetId(event.target.value)}
-                    placeholder="M-100"
-                    required
-                  />
-                </div>
-                <div className="self-end">
-                  <Button type="submit" className="w-full gap-2 md:w-auto">
-                    <QrCode className="h-4 w-4" />
-                    Resolve
-                  </Button>
-                </div>
-              </form>
-            </CardContent>
-          </Card>
-
-          {scanQuery.isFetching ? (
-            <Card className="ui-surface">
-              <CardContent className="flex items-center gap-3 py-10 text-zinc-700">
-                <LoaderCircle className="h-5 w-5 animate-spin" />
-                Fetching context...
-              </CardContent>
-            </Card>
-          ) : null}
-
-          {scanErrorMessage ? (
-            <Alert variant="destructive" className="border-red-300 bg-red-50 text-red-900">
-              <TriangleAlert />
-              <AlertTitle>Scan failed</AlertTitle>
-              <AlertDescription>{scanErrorMessage}</AlertDescription>
+          {cameraError ? (
+            <Alert variant="destructive">
+              <AlertTitle>Camera unavailable</AlertTitle>
+              <AlertDescription>{cameraError}</AlertDescription>
             </Alert>
           ) : null}
 
-          {scanQuery.data ? (
-            <Card className="ui-surface-strong">
-              <CardHeader>
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <CardTitle className="text-zinc-950">{scanQuery.data.asset.name}</CardTitle>
-                    <CardDescription>
-                      {scanQuery.data.asset.type}:{scanQuery.data.asset.id} · {scanQuery.data.asset.line}
-                    </CardDescription>
-                    {scanQuery.data.codeValue ? (
-                      <p className="mt-1 text-[11px] text-zinc-500">Resolved from code: {scanQuery.data.codeValue}</p>
-                    ) : null}
-                  </div>
-                  <Badge className="rounded-full px-3 py-1 font-mono text-xs">{scanQuery.data.asset.id}</Badge>
+          {lastDetectedCode ? (
+            <p className="text-xs text-zinc-500">Last detected: <span className="font-mono">{lastDetectedCode}</span></p>
+          ) : null}
+
+          <form className="grid gap-3 md:grid-cols-[180px_1fr_auto]" onSubmit={handleScanSubmit}>
+            <div className="space-y-2">
+              <Label htmlFor="asset-type">Asset Type</Label>
+              <Select value={assetType} onValueChange={(value) => setAssetType(value as AssetType)}>
+                <SelectTrigger id="asset-type" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="machine">{assetTypeLabel("machine")}</SelectItem>
+                  <SelectItem value="workstation">{assetTypeLabel("workstation")}</SelectItem>
+                  <SelectItem value="line">{assetTypeLabel("line")}</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="asset-id">Asset ID</Label>
+              <Input
+                id="asset-id"
+                value={assetId}
+                onChange={(event) => setAssetId(event.target.value)}
+                placeholder="e.g. M-100"
+                required
+              />
+            </div>
+            <div className="self-end">
+              <Button type="submit" className="w-full gap-2 md:w-auto">
+                <QrCode className="h-4 w-4" />
+                Resolve
+              </Button>
+            </div>
+          </form>
+        </CardContent>
+      </Card>
+
+      {scanQuery.isFetching ? (
+        <Card>
+          <CardContent className="space-y-3 py-6">
+            <Skeleton className="h-5 w-48" />
+            <Skeleton className="h-4 w-72" />
+            <Skeleton className="h-32 w-full" />
+          </CardContent>
+        </Card>
+      ) : null}
+
+      {scanErrorMessage ? (
+        <Alert variant="destructive">
+          <TriangleAlert />
+          <AlertTitle>Scan failed</AlertTitle>
+          <AlertDescription>{scanErrorMessage}</AlertDescription>
+        </Alert>
+      ) : null}
+
+      {!submittedTarget && !scanQuery.data ? (
+        <div className="rounded-lg border border-dashed border-zinc-300 bg-white px-6 py-10 text-center">
+          <QrCode className="mx-auto h-8 w-8 text-zinc-400" />
+          <p className="mt-3 text-sm text-zinc-600">Scan an asset QR code or enter an ID above to get started.</p>
+        </div>
+      ) : null}
+
+      {scanQuery.data ? (
+        <>
+          <Card>
+            <CardHeader>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <CardTitle>{scanQuery.data.asset.name}</CardTitle>
+                  <CardDescription>
+                    {assetTypeLabel(scanQuery.data.asset.type)} · {scanQuery.data.asset.id} · {scanQuery.data.asset.line}
+                  </CardDescription>
+                  {scanQuery.data.codeValue ? (
+                    <p className="mt-1 text-xs text-zinc-500">Resolved from code: {scanQuery.data.codeValue}</p>
+                  ) : null}
                 </div>
-              </CardHeader>
-              <CardContent>
-                <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
-                  <TabsList className="grid h-auto w-full grid-cols-3 rounded-xl border border-zinc-900/10 bg-zinc-100 p-1">
-                    <TabsTrigger value="instructions" className="py-2 text-xs md:text-sm">
-                      Instructions
-                    </TabsTrigger>
-                    <TabsTrigger value="issues" className="py-2 text-xs md:text-sm">
-                      Issues
-                    </TabsTrigger>
-                    <TabsTrigger value="forms" className="py-2 text-xs md:text-sm">
-                      Forms
-                    </TabsTrigger>
-                  </TabsList>
-
-                  <TabsContent value="instructions" className="space-y-4">
-                    <div className="flex flex-wrap gap-2">
-                      {scanQuery.data.quickActions.map((quickAction) => (
-                        <Button
-                          key={quickAction}
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          className="rounded-full bg-zinc-50"
-                          onClick={() => handleQuickAction(quickAction)}
-                        >
-                          {getQuickActionLabel(quickAction)}
+                <div className="flex items-center gap-2">
+                  <Sheet open={issueSheetOpen} onOpenChange={setIssueSheetOpen}>
+                    <SheetTrigger asChild>
+                      <Button variant="outline" size="sm" className="gap-2" disabled={!machineId}>
+                        <AlertCircle className="h-4 w-4" />
+                        Report Issue
+                      </Button>
+                    </SheetTrigger>
+                    <SheetContent className="overflow-y-auto sm:max-w-md">
+                      <SheetHeader>
+                        <SheetTitle>Report Issue</SheetTitle>
+                        <SheetDescription>
+                          Create an issue for {scanQuery.data.asset.name}
+                        </SheetDescription>
+                      </SheetHeader>
+                      <form className="mt-6 space-y-4" onSubmit={handleIssueSubmit}>
+                        <div className="grid gap-4 sm:grid-cols-2">
+                          <div className="space-y-2">
+                            <Label htmlFor="issue-category">Category</Label>
+                            <Input
+                              id="issue-category"
+                              value={category}
+                              onChange={(event) => setCategory(event.target.value)}
+                              placeholder="e.g. safety"
+                              required
+                            />
+                          </div>
+                          <div className="space-y-2">
+                            <Label htmlFor="issue-priority">Priority</Label>
+                            <Select value={priority} onValueChange={(value) => setPriority(value as IssuePriority)}>
+                              <SelectTrigger id="issue-priority" className="w-full">
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="low">{priorityLabel("low")}</SelectItem>
+                                <SelectItem value="medium">{priorityLabel("medium")}</SelectItem>
+                                <SelectItem value="high">{priorityLabel("high")}</SelectItem>
+                              </SelectContent>
+                            </Select>
+                          </div>
+                        </div>
+                        <div className="space-y-2">
+                          <Label htmlFor="issue-title">Title</Label>
+                          <Input
+                            id="issue-title"
+                            value={title}
+                            onChange={(event) => setTitle(event.target.value)}
+                            placeholder="Brief description of the issue"
+                            required
+                          />
+                        </div>
+                        <div className="space-y-2">
+                          <Label htmlFor="issue-description">Description</Label>
+                          <Textarea
+                            id="issue-description"
+                            value={description}
+                            onChange={(event) => setDescription(event.target.value)}
+                            rows={4}
+                            placeholder="Describe the observed condition"
+                            required
+                          />
+                        </div>
+                        <Button type="submit" className="w-full" data-testid="create-issue" disabled={!machineId || issueMutation.isPending}>
+                          {issueMutation.isPending ? "Creating..." : "Create Issue"}
                         </Button>
-                      ))}
+                        {issueMutation.data ? (
+                          <div className="flex items-center gap-2 text-sm text-emerald-700">
+                            <CheckCircle2 className="h-4 w-4" />
+                            Issue {issueMutation.data.operationReplayed ? "replayed" : "created"} successfully
+                          </div>
+                        ) : null}
+                      </form>
+                    </SheetContent>
+                  </Sheet>
+                  <Badge variant="outline" className="font-mono text-xs">{scanQuery.data.asset.id}</Badge>
+                </div>
+              </div>
+            </CardHeader>
+            <CardContent>
+              <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
+                <TabsList className="grid h-auto w-full grid-cols-3 p-1">
+                  <TabsTrigger value="instructions" className="text-xs md:text-sm">
+                    Instructions
+                  </TabsTrigger>
+                  <TabsTrigger value="issues" className="text-xs md:text-sm">
+                    Issues
+                  </TabsTrigger>
+                  <TabsTrigger value="forms" className="text-xs md:text-sm">
+                    Checklists
+                  </TabsTrigger>
+                </TabsList>
+
+                <TabsContent value="instructions" className="space-y-4">
+                  <div className="flex flex-wrap gap-2">
+                    {scanQuery.data.quickActions.map((quickAction) => (
+                      <Button
+                        key={quickAction}
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => handleQuickAction(quickAction)}
+                      >
+                        {getQuickActionLabel(quickAction)}
+                      </Button>
+                    ))}
+                  </div>
+
+                  <Separator />
+
+                  {scanQuery.data.instructions.length === 0 ? (
+                    <div className="rounded-lg border border-dashed border-zinc-300 px-4 py-6 text-center text-sm text-zinc-500">
+                      No active instructions. You can report an issue from this context.
                     </div>
-
-                    <Separator />
-
-                    {scanQuery.data.instructions.length === 0 ? (
-                      <Alert className="border-amber-300 bg-amber-50 text-amber-900">
-                        <AlertCircle />
-                        <AlertTitle>No active instruction</AlertTitle>
-                        <AlertDescription>Report an issue directly from this context.</AlertDescription>
-                      </Alert>
-                    ) : (
-                      <div className="space-y-3">
-                        {scanQuery.data.instructions.map((instruction) => (
-                          <div
-                            key={instruction.instructionId}
-                            className="rounded-2xl border border-zinc-900/12 bg-zinc-50/90 p-4"
-                          >
-                            <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-                              <div>
-                                <p className="text-base font-semibold text-zinc-900">{instruction.title}</p>
-                                <p className="text-xs text-zinc-600">
-                                  Version {instruction.version} · Status {instruction.status}
-                                </p>
-                              </div>
-                              <div className="flex items-center gap-2">
-                                <Button asChild variant="outline" size="sm">
-                                  <Link to={`/audit?entityType=work_instruction&entityId=${instruction.instructionId}`}>Audit</Link>
-                                </Button>
-                                <Button asChild size="sm">
-                                  <Link to={`/instructions/${instruction.instructionId}`}>Open Instruction</Link>
-                                </Button>
-                              </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {scanQuery.data.instructions.map((instruction) => (
+                        <div
+                          key={instruction.instructionId}
+                          className="rounded-lg border border-zinc-200 bg-zinc-50 p-4"
+                        >
+                          <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+                            <div>
+                              <p className="text-sm font-semibold text-zinc-900">{instruction.title}</p>
+                              <p className="text-xs text-zinc-500">
+                                Version {instruction.version} · {issueStatusLabel(instruction.status)}
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <Button asChild variant="outline" size="sm">
+                                <Link to={`/audit?entityType=work_instruction&entityId=${instruction.instructionId}`}>Audit</Link>
+                              </Button>
+                              <Button asChild size="sm">
+                                <Link to={`/instructions/${instruction.instructionId}`}>Open</Link>
+                              </Button>
                             </div>
                           </div>
-                        ))}
-                      </div>
-                    )}
-                  </TabsContent>
-
-                  <TabsContent value="issues" className="space-y-4">
-                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                      <div className="flex items-center gap-2">
-                        <Label htmlFor="issue-status-filter" className="text-xs text-zinc-600">
-                          Status
-                        </Label>
-                        <Select value={issueStatusFilter} onValueChange={(value) => setIssueStatusFilter(value as IssueStatusFilter)}>
-                          <SelectTrigger id="issue-status-filter" className="w-[170px] bg-white">
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="all">all</SelectItem>
-                            <SelectItem value="open">open</SelectItem>
-                            <SelectItem value="in_progress">in_progress</SelectItem>
-                            <SelectItem value="resolved">resolved</SelectItem>
-                            <SelectItem value="closed">closed</SelectItem>
-                          </SelectContent>
-                        </Select>
-                      </div>
-                      <Button type="button" variant="outline" size="sm" className="gap-2" onClick={() => void issuesQuery.refetch()}>
-                        <RefreshCw className="h-4 w-4" />
-                        Refresh
-                      </Button>
+                        </div>
+                      ))}
                     </div>
+                  )}
+                </TabsContent>
 
-                    {issuesQuery.isFetching ? (
-                      <div className="flex items-center gap-2 rounded-xl border border-zinc-900/12 bg-zinc-50 px-3 py-4 text-sm text-zinc-600">
-                        <LoaderCircle className="h-4 w-4 animate-spin" />
-                        Loading issues...
-                      </div>
-                    ) : null}
+                <TabsContent value="issues" className="space-y-4">
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex items-center gap-2">
+                      <Label htmlFor="issue-status-filter" className="text-xs text-zinc-500">
+                        Status
+                      </Label>
+                      <Select value={issueStatusFilter} onValueChange={(value) => setIssueStatusFilter(value as IssueStatusFilter)}>
+                        <SelectTrigger id="issue-status-filter" className="w-[170px]">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="all">All</SelectItem>
+                          <SelectItem value="open">{issueStatusLabel("open")}</SelectItem>
+                          <SelectItem value="in_progress">{issueStatusLabel("in_progress")}</SelectItem>
+                          <SelectItem value="resolved">{issueStatusLabel("resolved")}</SelectItem>
+                          <SelectItem value="closed">{issueStatusLabel("closed")}</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <Button type="button" variant="outline" size="sm" className="gap-2" onClick={() => void issuesQuery.refetch()}>
+                      <RefreshCw className="h-4 w-4" />
+                      Refresh
+                    </Button>
+                  </div>
 
-                    {issuesErrorMessage ? (
-                      <Alert variant="destructive" className="border-red-300 bg-red-50 text-red-900">
-                        <TriangleAlert />
-                        <AlertTitle>Issue list failed</AlertTitle>
-                        <AlertDescription>{issuesErrorMessage}</AlertDescription>
-                      </Alert>
-                    ) : null}
+                  {issuesQuery.isFetching ? (
+                    <div className="space-y-3">
+                      <Skeleton className="h-24 w-full" />
+                      <Skeleton className="h-24 w-full" />
+                    </div>
+                  ) : null}
 
-                    {issuesQuery.data?.items.length ? (
-                      <div className="space-y-3">
-                        {issuesQuery.data.items.map((issue) => {
-                          const issueDraftStatus = issueStatusDrafts[issue.issueId] ?? issue.status;
+                  {issuesErrorMessage ? (
+                    <Alert variant="destructive">
+                      <TriangleAlert />
+                      <AlertTitle>Could not load issues</AlertTitle>
+                      <AlertDescription>{issuesErrorMessage}</AlertDescription>
+                    </Alert>
+                  ) : null}
 
-                          return (
-                            <div
-                              key={issue.issueId}
-                              data-testid={`issue-card-${issue.issueId}`}
-                              className="rounded-2xl border border-zinc-900/12 bg-zinc-50/90 p-4"
-                            >
-                              <div className="flex flex-wrap items-center justify-between gap-2">
-                                <p className="text-sm font-semibold text-zinc-900">{issue.title}</p>
-                                <div className="flex items-center gap-2">
-                                  <Badge variant="outline" className="rounded-full font-mono text-[10px]">
-                                    {issue.status}
-                                  </Badge>
-                                  <Badge className="rounded-full font-mono text-[10px]">{issue.priority}</Badge>
-                                </div>
+                  {issuesQuery.data?.items.length ? (
+                    <div className="space-y-3">
+                      {issuesQuery.data.items.map((issue) => {
+                        const issueDraftStatus = issueStatusDrafts[issue.issueId] ?? issue.status;
+
+                        return (
+                          <div
+                            key={issue.issueId}
+                            data-testid={`issue-card-${issue.issueId}`}
+                            className="rounded-lg border border-zinc-200 bg-zinc-50 p-4"
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <p className="text-sm font-semibold text-zinc-900">{issue.title}</p>
+                              <div className="flex items-center gap-2">
+                                <Badge variant="outline" className="text-[10px]">
+                                  {issueStatusLabel(issue.status)}
+                                </Badge>
+                                <Badge className="text-[10px]">{priorityLabel(issue.priority)}</Badge>
                               </div>
-                              <p className="mt-2 text-xs text-zinc-700">{issue.description}</p>
-                              <p className="mt-3 text-[11px] text-zinc-500">
-                                Created {dayjs(issue.createdAt).format("YYYY-MM-DD HH:mm:ss")} · {issue.category} · reporter {issue.reporter.displayName}
-                              </p>
+                            </div>
+                            <p className="mt-2 text-xs text-zinc-700">{issue.description}</p>
+                            <p className="mt-3 text-[11px] text-zinc-500">
+                              {dayjs(issue.createdAt).format("MMM D, YYYY h:mm A")} · {issue.category} · {issue.reporter.displayName}
+                            </p>
+                            <p className="mt-1 text-[11px] text-zinc-500">
+                              Assignee: {issue.assignee?.displayName ?? "Unassigned"}
+                            </p>
+                            {issue.resolvedAt ? (
                               <p className="mt-1 text-[11px] text-zinc-500">
-                                Assignee: {issue.assignee?.displayName ?? "Unassigned"} · Last update {dayjs(issue.updatedAt).format("YYYY-MM-DD HH:mm:ss")}
+                                Resolved {dayjs(issue.resolvedAt).format("MMM D, YYYY h:mm A")} by {issue.resolvedBy?.displayName ?? "Unknown"}
                               </p>
-                              {issue.resolvedAt ? (
-                                <p className="mt-1 text-[11px] text-zinc-500">
-                                  Resolved {dayjs(issue.resolvedAt).format("YYYY-MM-DD HH:mm:ss")} by {issue.resolvedBy?.displayName ?? "Unknown"}
-                                </p>
-                              ) : null}
+                            ) : null}
 
-                              {canManageIssues ? (
-                                <div className="mt-3 grid gap-2 sm:grid-cols-[1fr_auto]">
-                                  <div className="flex gap-2">
-                                    <Select
-                                      value={issueDraftStatus}
-                                      onValueChange={(value) =>
-                                        setIssueStatusDrafts((previous) => ({
-                                          ...previous,
-                                          [issue.issueId]: value as IssueStatusValue
-                                        }))
-                                      }
-                                    >
-                                      <SelectTrigger className="w-full bg-white" data-testid={`issue-status-select-${issue.issueId}`}>
-                                        <SelectValue />
-                                      </SelectTrigger>
-                                      <SelectContent>
-                                        <SelectItem value="open">open</SelectItem>
-                                        <SelectItem value="in_progress">in_progress</SelectItem>
-                                        <SelectItem value="resolved">resolved</SelectItem>
-                                        <SelectItem value="closed">closed</SelectItem>
-                                      </SelectContent>
-                                    </Select>
-                                    <Button
-                                      type="button"
-                                      variant="outline"
-                                      size="sm"
-                                      data-testid={`issue-status-update-${issue.issueId}`}
-                                      onClick={() => void handleIssueStatusUpdate(issue)}
-                                      disabled={issueStatusMutation.isPending}
-                                    >
-                                      Update
-                                    </Button>
-                                  </div>
+                            {canManageIssues ? (
+                              <div className="mt-3 grid gap-2 sm:grid-cols-[1fr_auto]">
+                                <div className="flex gap-2">
+                                  <Select
+                                    value={issueDraftStatus}
+                                    onValueChange={(value) =>
+                                      setIssueStatusDrafts((previous) => ({
+                                        ...previous,
+                                        [issue.issueId]: value as IssueStatusValue
+                                      }))
+                                    }
+                                  >
+                                    <SelectTrigger className="w-full" data-testid={`issue-status-select-${issue.issueId}`}>
+                                      <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                      <SelectItem value="open">{issueStatusLabel("open")}</SelectItem>
+                                      <SelectItem value="in_progress">{issueStatusLabel("in_progress")}</SelectItem>
+                                      <SelectItem value="resolved">{issueStatusLabel("resolved")}</SelectItem>
+                                      <SelectItem value="closed">{issueStatusLabel("closed")}</SelectItem>
+                                    </SelectContent>
+                                  </Select>
                                   <Button
                                     type="button"
                                     variant="outline"
                                     size="sm"
-                                    data-testid={`issue-assign-self-${issue.issueId}`}
-                                    onClick={() => void handleAssignToMe(issue.issueId)}
-                                    disabled={issueAssignMutation.isPending || issue.assignee?.id === session?.user.id}
+                                    data-testid={`issue-status-update-${issue.issueId}`}
+                                    onClick={() => handleIssueStatusUpdate(issue)}
+                                    disabled={issueStatusMutation.isPending}
                                   >
-                                    Assign to Me
+                                    Update
                                   </Button>
                                 </div>
-                              ) : null}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    ) : (
-                      <div className="rounded-xl border border-dashed border-zinc-900/18 bg-zinc-50 px-4 py-6 text-sm text-zinc-600">
-                        No issues found for this machine and filter.
-                      </div>
-                    )}
-                  </TabsContent>
-
-                  <TabsContent value="forms" className="space-y-4">
-                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                      <div className="flex items-center gap-2 text-sm text-zinc-700">
-                        <ClipboardList className="h-4 w-4" />
-                        Checklist Templates
-                      </div>
-                      <Button type="button" variant="outline" size="sm" className="gap-2" onClick={() => void formsQuery.refetch()}>
-                        <RefreshCw className="h-4 w-4" />
-                        Refresh
-                      </Button>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  data-testid={`issue-assign-self-${issue.issueId}`}
+                                  onClick={() => void handleAssignToMe(issue.issueId)}
+                                  disabled={issueAssignMutation.isPending || issue.assignee?.id === session?.user.id}
+                                >
+                                  Assign to Me
+                                </Button>
+                              </div>
+                            ) : null}
+                          </div>
+                        );
+                      })}
                     </div>
+                  ) : (
+                    <div className="rounded-lg border border-dashed border-zinc-300 px-4 py-6 text-center text-sm text-zinc-500">
+                      No issues found for this asset.
+                    </div>
+                  )}
+                </TabsContent>
 
-                    {formsQuery.isFetching ? (
-                      <div className="flex items-center gap-2 rounded-xl border border-zinc-900/12 bg-zinc-50 px-3 py-4 text-sm text-zinc-600">
-                        <LoaderCircle className="h-4 w-4 animate-spin" />
-                        Loading checklist templates...
+                <TabsContent value="forms" className="space-y-4">
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex items-center gap-2 text-sm text-zinc-700">
+                      <ClipboardList className="h-4 w-4" />
+                      Checklists
+                    </div>
+                    <Button type="button" variant="outline" size="sm" className="gap-2" onClick={() => void formsQuery.refetch()}>
+                      <RefreshCw className="h-4 w-4" />
+                      Refresh
+                    </Button>
+                  </div>
+
+                  {formsQuery.isFetching ? (
+                    <div className="space-y-3">
+                      <Skeleton className="h-10 w-full" />
+                      <Skeleton className="h-40 w-full" />
+                    </div>
+                  ) : null}
+
+                  {formsErrorMessage ? (
+                    <Alert variant="destructive">
+                      <TriangleAlert />
+                      <AlertTitle>Could not load checklists</AlertTitle>
+                      <AlertDescription>{formsErrorMessage}</AlertDescription>
+                    </Alert>
+                  ) : null}
+
+                  {formsQuery.data?.items.length ? (
+                    <div className="space-y-4">
+                      <div className="space-y-2">
+                        <Label htmlFor="template-selector">Template</Label>
+                        <Select value={effectiveSelectedTemplateId} onValueChange={setSelectedTemplateId}>
+                          <SelectTrigger id="template-selector" className="w-full">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {formsQuery.data.items.map((template) => (
+                              <SelectItem key={template.templateId} value={template.templateId}>
+                                {template.title}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
                       </div>
-                    ) : null}
 
-                    {formsErrorMessage ? (
-                      <Alert variant="destructive" className="border-red-300 bg-red-50 text-red-900">
-                        <TriangleAlert />
-                        <AlertTitle>Checklist load failed</AlertTitle>
-                        <AlertDescription>{formsErrorMessage}</AlertDescription>
-                      </Alert>
-                    ) : null}
+                      {selectedTemplate ? (
+                        <form className="space-y-4 rounded-lg border border-zinc-200 bg-zinc-50 p-4" onSubmit={executeChecklistSubmit}>
+                          <div>
+                            <p className="text-sm font-semibold text-zinc-900">{selectedTemplate.title}</p>
+                            {selectedTemplate.description ? (
+                              <p className="mt-1 text-xs text-zinc-500">{selectedTemplate.description}</p>
+                            ) : null}
+                            {selectedTemplate.latestSubmission ? (
+                              <p className="mt-2 text-xs text-zinc-500">
+                                Last submitted {dayjs(selectedTemplate.latestSubmission.createdAt).format("MMM D, YYYY h:mm A")} by{" "}
+                                {selectedTemplate.latestSubmission.submittedBy.displayName}
+                              </p>
+                            ) : null}
+                          </div>
 
-                    {formsQuery.data?.items.length ? (
-                      <div className="space-y-4">
-                        <div className="space-y-2">
-                          <Label htmlFor="template-selector">Template</Label>
-                          <Select value={effectiveSelectedTemplateId} onValueChange={setSelectedTemplateId}>
-                            <SelectTrigger id="template-selector" className="w-full bg-white">
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {formsQuery.data.items.map((template) => (
-                                <SelectItem key={template.templateId} value={template.templateId}>
-                                  {template.title}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        </div>
+                          <Separator />
 
-                        {selectedTemplate ? (
-                          <form className="space-y-4 rounded-2xl border border-zinc-900/12 bg-zinc-50/80 p-4" onSubmit={handleChecklistSubmit}>
-                            <div>
-                              <p className="text-sm font-semibold text-zinc-900">{selectedTemplate.title}</p>
-                              {selectedTemplate.description ? (
-                                <p className="mt-1 text-xs text-zinc-600">{selectedTemplate.description}</p>
-                              ) : null}
-                              {selectedTemplate.latestSubmission ? (
-                                <p className="mt-2 text-[11px] text-zinc-500">
-                                  Last submitted {dayjs(selectedTemplate.latestSubmission.createdAt).format("YYYY-MM-DD HH:mm:ss")} by{" "}
-                                  {selectedTemplate.latestSubmission.submittedBy.displayName}
-                                </p>
-                              ) : null}
-                            </div>
+                          <div className="grid gap-4 md:grid-cols-2">
+                            {selectedTemplate.fields.map((field) => (
+                              <div key={field.fieldId} className="space-y-2">
+                                <Label htmlFor={`field-${field.key}`}>
+                                  {field.label}
+                                  {field.required ? " *" : ""}
+                                </Label>
+                                {renderChecklistField(field)}
+                              </div>
+                            ))}
+                          </div>
 
-                            <Separator />
+                          <Button type="submit" className="w-full" data-testid="submit-checklist" disabled={checklistMutation.isPending}>
+                            {checklistMutation.isPending ? "Submitting..." : "Submit Checklist"}
+                          </Button>
+                        </form>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <div className="rounded-lg border border-dashed border-zinc-300 px-4 py-6 text-center text-sm text-zinc-500">
+                      No active checklists are configured for this asset.
+                    </div>
+                  )}
+                </TabsContent>
+              </Tabs>
+            </CardContent>
+          </Card>
+        </>
+      ) : null}
 
-                            <div className="grid gap-4 md:grid-cols-2">
-                              {selectedTemplate.fields.map((field) => (
-                                <div key={field.fieldId} className="space-y-2">
-                                  <Label htmlFor={`field-${field.key}`}>
-                                    {field.label}
-                                    {field.required ? " *" : ""}
-                                  </Label>
-                                  {renderChecklistField(field)}
-                                </div>
-                              ))}
-                            </div>
+      {/* Confirmation dialog for issue status changes */}
+      <Dialog open={confirmStatusChange !== null} onOpenChange={(open) => { if (!open) setConfirmStatusChange(null); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Confirm status change</DialogTitle>
+            <DialogDescription>
+              Are you sure you want to change the status to {confirmStatusChange ? issueStatusLabel(confirmStatusChange.nextStatus) : ""}? This action may not be easily reversible.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setConfirmStatusChange(null)}>Cancel</Button>
+            <Button onClick={() => void executeStatusChange()} disabled={issueStatusMutation.isPending}>
+              {issueStatusMutation.isPending ? "Updating..." : "Confirm"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
-                            <Button type="submit" className="w-full" data-testid="submit-checklist" disabled={checklistMutation.isPending}>
-                              {checklistMutation.isPending ? "Submitting checklist..." : "Submit Checklist"}
-                            </Button>
-                          </form>
-                        ) : null}
-                      </div>
-                    ) : (
-                      <div className="rounded-xl border border-dashed border-zinc-900/18 bg-zinc-50 px-4 py-6 text-sm text-zinc-600">
-                        No active checklist templates are configured for this machine.
-                      </div>
-                    )}
-                  </TabsContent>
-                </Tabs>
-              </CardContent>
-            </Card>
-          ) : null}
-        </div>
-
-        <Card className="ui-surface-strong h-fit">
-          <CardHeader>
-            <CardTitle className="text-zinc-950">Report Issue</CardTitle>
-            <CardDescription>Create issue directly from resolved scan context.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <form className="space-y-4" onSubmit={handleIssueSubmit}>
-              <div className="space-y-2">
-                <Label>Machine</Label>
-                <Input value={machineId || "Resolve a scan first"} disabled />
-              </div>
-
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="space-y-2">
-                  <Label htmlFor="issue-category">Category</Label>
-                  <Input
-                    id="issue-category"
-                    value={category}
-                    onChange={(event) => setCategory(event.target.value)}
-                    placeholder="safety"
-                    required
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="issue-priority">Priority</Label>
-                  <Select value={priority} onValueChange={(value) => setPriority(value as IssuePriority)}>
-                    <SelectTrigger id="issue-priority" className="w-full">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="low">low</SelectItem>
-                      <SelectItem value="medium">medium</SelectItem>
-                      <SelectItem value="high">high</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="issue-title">Title</Label>
-                <Input
-                  id="issue-title"
-                  value={title}
-                  onChange={(event) => setTitle(event.target.value)}
-                  placeholder="Loose guard"
-                  required
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="issue-description">Description</Label>
-                <Textarea
-                  id="issue-description"
-                  value={description}
-                  onChange={(event) => setDescription(event.target.value)}
-                  rows={4}
-                  placeholder="Describe observed condition"
-                  required
-                />
-              </div>
-
-              <Button type="submit" className="w-full" data-testid="create-issue" disabled={!machineId || issueMutation.isPending}>
-                {issueMutation.isPending ? "Creating issue..." : "Create Issue"}
-              </Button>
-            </form>
-          </CardContent>
-          <CardFooter>
-            {issueMutation.data ? (
-              <div className="flex items-center gap-2 text-sm text-emerald-700">
-                <CheckCircle2 className="h-4 w-4" />
-                Issue {issueMutation.data.issueId} {issueMutation.data.operationReplayed ? "replayed" : "created"} ({issueMutation.data.status})
-              </div>
-            ) : (
-              <p className="text-xs text-zinc-600">Issue form activates once scan context is resolved.</p>
-            )}
-          </CardFooter>
-        </Card>
-      </div>
+      {/* Confirmation dialog for checklist submission */}
+      <Dialog open={confirmChecklistSubmit} onOpenChange={setConfirmChecklistSubmit}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Submit checklist</DialogTitle>
+            <DialogDescription>
+              Are you sure you want to submit this checklist? This will create a permanent record.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setConfirmChecklistSubmit(false)}>Cancel</Button>
+            <Button
+              onClick={() => {
+                setConfirmChecklistSubmit(false);
+                void handleChecklistSubmit({ preventDefault: () => {} } as FormEvent<HTMLFormElement>);
+              }}
+              disabled={checklistMutation.isPending}
+            >
+              {checklistMutation.isPending ? "Submitting..." : "Confirm"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

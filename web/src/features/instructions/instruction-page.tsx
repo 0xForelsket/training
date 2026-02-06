@@ -3,10 +3,11 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import dayjs from "dayjs";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
-import { CheckCircle2, KeyRound, LoaderCircle, ShieldAlert } from "lucide-react";
+import { CheckCircle2, KeyRound, ShieldAlert } from "lucide-react";
 import { useAuth } from "@/app/auth-context";
 import { isApiRequestError } from "@/lib/api-error";
 import type { SignatureCreateResponse, WorkInstructionResponse } from "@/lib/api-types";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -102,12 +103,12 @@ export function InstructionPage(): ReactElement {
       setCredential("");
       setDialogOpen(false);
       toast.success("Signature captured", {
-        description: `Signature ${result.signatureId} at ${dayjs(result.signedAt).format("YYYY-MM-DD HH:mm:ss")}`
+        description: `Signed at ${dayjs(result.signedAt).format("MMM D, YYYY h:mm A")}`
       });
     },
     onError: (error) => {
       if (isApiRequestError(error)) {
-        toast.error(`Signature failed: ${error.code}`, {
+        toast.error("Signature failed", {
           description: error.message
         });
         return;
@@ -143,9 +144,9 @@ export function InstructionPage(): ReactElement {
 
   if (!instructionId) {
     return (
-      <Card className="ui-surface">
+      <Card>
         <CardContent className="py-10">
-          <p className="text-sm text-zinc-700">Instruction id is missing.</p>
+          <p className="text-sm text-zinc-700">Instruction ID is missing.</p>
         </CardContent>
       </Card>
     );
@@ -153,10 +154,11 @@ export function InstructionPage(): ReactElement {
 
   if (instructionQuery.isLoading) {
     return (
-      <Card className="ui-surface">
-        <CardContent className="flex items-center gap-3 py-10 text-zinc-700">
-          <LoaderCircle className="h-5 w-5 animate-spin" />
-          Loading instruction...
+      <Card>
+        <CardContent className="space-y-3 py-10">
+          <Skeleton className="h-6 w-64" />
+          <Skeleton className="h-4 w-48" />
+          <Skeleton className="h-40 w-full" />
         </CardContent>
       </Card>
     );
@@ -168,7 +170,7 @@ export function InstructionPage(): ReactElement {
       : "Unexpected error while loading instruction";
 
     return (
-      <Alert variant="destructive" className="border-red-300 bg-red-50 text-red-900">
+      <Alert variant="destructive">
         <ShieldAlert />
         <AlertTitle>Instruction unavailable</AlertTitle>
         <AlertDescription>{message}</AlertDescription>
@@ -178,7 +180,7 @@ export function InstructionPage(): ReactElement {
 
   if (!instructionQuery.data) {
     return (
-      <Card className="ui-surface">
+      <Card>
         <CardContent className="py-10 text-sm text-zinc-700">Instruction payload was empty.</CardContent>
       </Card>
     );
@@ -188,13 +190,9 @@ export function InstructionPage(): ReactElement {
 
   return (
     <div className="space-y-6">
-      <section className="ui-surface px-5 py-5 md:px-6">
-        <p className="ui-kicker">Instruction Detail</p>
-        <h1 className="ui-page-title mt-2">{instruction.title}</h1>
-        <p className="ui-subtitle mt-2">Instruction ID: {instruction.instructionId}</p>
-      </section>
+      <h1 className="text-xl font-semibold text-zinc-950">{instruction.title}</h1>
 
-      <Card className="ui-surface-strong">
+      <Card>
         <CardHeader>
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="secondary" className="rounded-full">Published v{instruction.publishedVersion.version}</Badge>
@@ -206,7 +204,7 @@ export function InstructionPage(): ReactElement {
           <CardDescription className="pt-2">Machine: {instruction.machineId}</CardDescription>
         </CardHeader>
         <CardContent>
-          <div className="rounded-2xl border border-zinc-900/15 bg-zinc-950 p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap text-zinc-100 md:p-5">
+          <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap text-zinc-900 md:p-5">
             {contentPreview}
           </div>
         </CardContent>
@@ -282,7 +280,7 @@ export function InstructionPage(): ReactElement {
           <CheckCircle2 />
           <AlertTitle>Signature recorded</AlertTitle>
           <AlertDescription>
-            {signatureResult.signatureId} · {dayjs(signatureResult.signedAt).format("YYYY-MM-DD HH:mm:ss")}
+            Signed at {dayjs(signatureResult.signedAt).format("MMM D, YYYY h:mm A")}
           </AlertDescription>
         </Alert>
       ) : null}

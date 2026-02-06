@@ -44,7 +44,7 @@ export default function App(): ReactElement {
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
         <AuthProvider>
-          <Suspense fallback={<div className="px-6 py-10 text-sm text-zinc-700">Loading interface...</div>}>
+          <Suspense fallback={<div className="flex min-h-screen items-center justify-center"><div className="space-y-3 text-center"><div className="mx-auto h-8 w-8 animate-spin rounded-full border-2 border-zinc-300 border-t-zinc-900" /><p className="text-sm text-zinc-500">Loading...</p></div></div>}>
             <Routes>
               <Route path="/login" element={<LoginPage />} />
 
