@@ -5,6 +5,8 @@ import { scanRouter } from "./routes/scan.js";
 import { workInstructionRouter } from "./routes/work-instructions.js";
 import { auditRouter } from "./routes/audit.js";
 import { issueRouter } from "./routes/issues.js";
+import { formsRouter } from "./routes/forms.js";
+import { feedRouter } from "./routes/feed.js";
 import { errorHandler, notFoundHandler } from "./middleware/error-handler.js";
 import { authenticate } from "./middleware/auth.js";
 
@@ -19,6 +21,8 @@ app.use("/api/v1", scanRouter);
 app.use("/api/v1", workInstructionRouter);
 app.use("/api/v1", auditRouter);
 app.use("/api/v1", issueRouter);
+app.use("/api/v1", formsRouter);
+app.use("/api/v1", feedRouter);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

@@ -32,6 +32,7 @@ async function login(email: string, secret: string): Promise<LoginResponse> {
 
 describe("R1 thin slice with hardened auth and scoped RBAC", () => {
   let instructionId = "";
+  let formTemplateId = "";
   let operatorAccessToken = "";
   let operatorRefreshToken = "";
   let supervisorAccessToken = "";
@@ -40,6 +41,7 @@ describe("R1 thin slice with hardened auth and scoped RBAC", () => {
   beforeEach(async () => {
     const seed = await seedDatabase();
     instructionId = seed.instructionId;
+    formTemplateId = seed.formTemplateId;
 
     await resetRateLimitStores();
     clearInMemoryNotificationJobs();
@@ -257,6 +259,117 @@ describe("R1 thin slice with hardened auth and scoped RBAC", () => {
       .get("/api/v1/issues")
       .set("Authorization", bearer(outsiderAccessToken))
       .query({ machineId: "M-100" })
+      .expect(403);
+  });
+
+  it("lists checklist templates for a machine and blocks out-of-scope users", async () => {
+    const response = await request(app)
+      .get("/api/v1/forms")
+      .set("Authorization", bearer(operatorAccessToken))
+      .query({ machineId: "M-100" })
+      .expect(200);
+
+    const template = response.body.items.find((item: { templateId: string }) => item.templateId === formTemplateId);
+    expect(template).toBeTruthy();
+    expect(template.fields.length).toBeGreaterThan(0);
+
+    await request(app)
+      .get("/api/v1/forms")
+      .set("Authorization", bearer(outsiderAccessToken))
+      .query({ machineId: "M-100" })
+      .expect(403);
+  });
+
+  it("submits checklist values and writes audit events", async () => {
+    const submission = await request(app)
+      .post(`/api/v1/forms/${formTemplateId}/submissions`)
+      .set("Authorization", bearer(operatorAccessToken))
+      .send({
+        machineId: "M-100",
+        values: [
+          { key: "guard_secured", value: true },
+          { key: "pressure_psi", value: 82.5 },
+          { key: "startup_mode", value: "production" },
+          { key: "notes", value: "No abnormal vibration observed." }
+        ]
+      })
+      .expect(201);
+
+    expect(submission.body.status).toBe("submitted");
+    expect(submission.body.valuesStored).toBe(4);
+
+    const auditResponse = await request(app)
+      .get("/api/v1/audit-events")
+      .set("Authorization", bearer(supervisorAccessToken))
+      .query({ entityType: "form_submission", entityId: submission.body.submissionId })
+      .expect(200);
+
+    const submissionEvent = auditResponse.body.items.find((item: { action: string }) => item.action === "form.submission_created");
+    expect(submissionEvent).toBeTruthy();
+
+    await request(app)
+      .post(`/api/v1/forms/${formTemplateId}/submissions`)
+      .set("Authorization", bearer(outsiderAccessToken))
+      .send({
+        machineId: "M-100",
+        values: [
+          { key: "guard_secured", value: true },
+          { key: "pressure_psi", value: 80 },
+          { key: "startup_mode", value: "dry_run" }
+        ]
+      })
+      .expect(403);
+  });
+
+  it("creates and lists feed posts with line-scoped access controls", async () => {
+    const created = await request(app)
+      .post("/api/v1/feed")
+      .set("Authorization", bearer(operatorAccessToken))
+      .send({
+        type: "call_for_help",
+        line: "Line A",
+        machineId: "M-100",
+        title: "Seal pressure check needed",
+        message: "Requesting supervisor support before next production run."
+      })
+      .expect(201);
+
+    expect(created.body.type).toBe("call_for_help");
+    expect(created.body.postId).toBeTruthy();
+
+    const listResponse = await request(app)
+      .get("/api/v1/feed")
+      .set("Authorization", bearer(operatorAccessToken))
+      .query({ line: "Line A" })
+      .expect(200);
+
+    const listed = listResponse.body.items.find((item: { postId: string }) => item.postId === created.body.postId);
+    expect(listed).toBeTruthy();
+
+    const auditResponse = await request(app)
+      .get("/api/v1/audit-events")
+      .set("Authorization", bearer(supervisorAccessToken))
+      .query({ entityType: "feed_post", entityId: created.body.postId })
+      .expect(200);
+
+    const feedEvent = auditResponse.body.items.find((item: { action: string }) => item.action === "feed.post_created");
+    expect(feedEvent).toBeTruthy();
+
+    await request(app)
+      .get("/api/v1/feed")
+      .set("Authorization", bearer(outsiderAccessToken))
+      .query({ line: "Line A" })
+      .expect(403);
+
+    await request(app)
+      .post("/api/v1/feed")
+      .set("Authorization", bearer(outsiderAccessToken))
+      .send({
+        type: "announcement",
+        line: "Line A",
+        title: "Outsider should not post",
+        message: "This should fail due to scope."
+      })
       .expect(403);
   });
 

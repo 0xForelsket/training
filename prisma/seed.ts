@@ -8,10 +8,16 @@ export async function seedDatabase(): Promise<{
   supervisorId: string;
   outsiderId: string;
   instructionId: string;
+  formTemplateId: string;
 }> {
   await prisma.userScope.deleteMany();
   await prisma.auditEvent.deleteMany();
   await prisma.eSignature.deleteMany();
+  await prisma.formSubmissionValue.deleteMany();
+  await prisma.formSubmission.deleteMany();
+  await prisma.formField.deleteMany();
+  await prisma.formTemplate.deleteMany();
+  await prisma.feedPost.deleteMany();
   await prisma.issue.deleteMany();
   await prisma.instructionVersion.deleteMany();
   await prisma.workInstruction.deleteMany();
@@ -115,11 +121,74 @@ export async function seedDatabase(): Promise<{
     }
   });
 
+  const formTemplate = await prisma.formTemplate.create({
+    data: {
+      machineId: machine.id,
+      title: "Start-up Safety Checklist",
+      description: "Critical checks before moving to production mode.",
+      status: "active",
+      fields: {
+        create: [
+          {
+            key: "guard_secured",
+            label: "Guard secured",
+            type: "boolean",
+            required: true,
+            order: 1
+          },
+          {
+            key: "pressure_psi",
+            label: "Pressure (psi)",
+            type: "number",
+            required: true,
+            order: 2
+          },
+          {
+            key: "startup_mode",
+            label: "Startup mode",
+            type: "select",
+            required: true,
+            order: 3,
+            options: ["dry_run", "production"]
+          },
+          {
+            key: "notes",
+            label: "Operator notes",
+            type: "text",
+            required: false,
+            order: 4
+          }
+        ]
+      }
+    }
+  });
+
+  await prisma.feedPost.createMany({
+    data: [
+      {
+        authorUserId: supervisor.id,
+        line: machine.line,
+        type: "announcement",
+        title: "Line A kickoff",
+        message: "Shift kickoff starts at 14:00 in the line huddle area."
+      },
+      {
+        authorUserId: operator.id,
+        line: machine.line,
+        machineId: machine.id,
+        type: "call_for_help",
+        title: "Need support at filler",
+        message: "Requesting supervisor assist for alignment check on left-side guard."
+      }
+    ]
+  });
+
   return {
     operatorId: operator.id,
     supervisorId: supervisor.id,
     outsiderId: outsider.id,
-    instructionId: instruction.id
+    instructionId: instruction.id,
+    formTemplateId: formTemplate.id
   };
 }
 

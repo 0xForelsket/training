@@ -43,6 +43,31 @@ async function resolveLineForEntity(entityType: string, entityId: string): Promi
     return issue.machine.line;
   }
 
+  if (entityType === "form_submission") {
+    const submission = await prisma.formSubmission.findUnique({
+      where: { id: entityId },
+      include: { machine: true }
+    });
+
+    if (!submission) {
+      throw new AppError(404, "ENTITY_NOT_FOUND", `Form submission ${entityId} not found`);
+    }
+
+    return submission.machine.line;
+  }
+
+  if (entityType === "feed_post") {
+    const post = await prisma.feedPost.findUnique({
+      where: { id: entityId }
+    });
+
+    if (!post) {
+      throw new AppError(404, "ENTITY_NOT_FOUND", `Feed post ${entityId} not found`);
+    }
+
+    return post.line;
+  }
+
   throw new AppError(400, "UNSUPPORTED_ENTITY_TYPE", `Audit lookup for entity type ${entityType} is not supported`);
 }
 

@@ -30,4 +30,6 @@ bun run build
 - Scan context lookup
 - Instruction detail and e-signature capture
 - Issue creation from scan context
+- Checklist execution and submission from scan context
+- Factory feed compose + stream
 - Supervisor audit filtering and CSV export

@@ -6,6 +6,10 @@ export type Permission =
   | "signature:create"
   | "issue:read"
   | "issue:create"
+  | "form:read"
+  | "form:create"
+  | "feed:read"
+  | "feed:create"
   | "audit:read";
 
 export interface AuthUser {

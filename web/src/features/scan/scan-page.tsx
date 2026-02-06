@@ -6,21 +6,14 @@ import { toast } from "sonner";
 import {
   AlertCircle,
   CheckCircle2,
+  ClipboardList,
   LoaderCircle,
   QrCode,
   RefreshCw,
   ScanLine,
-  TriangleAlert,
-  Wrench
+  TriangleAlert
 } from "lucide-react";
 import { useAuth } from "@/app/auth-context";
-import { isApiRequestError } from "@/lib/api-error";
-import type {
-  AssetType,
-  IssueCreateResponse,
-  IssueListResponse,
-  ScanContextResponse
-} from "@/lib/api-types";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -37,6 +30,16 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import { isApiRequestError } from "@/lib/api-error";
+import type {
+  AssetType,
+  FormListResponse,
+  FormSubmissionResponse,
+  FormTemplateField,
+  IssueCreateResponse,
+  IssueListResponse,
+  ScanContextResponse
+} from "@/lib/api-types";
 
 interface ScanTarget {
   assetType: AssetType;
@@ -45,6 +48,26 @@ interface ScanTarget {
 
 type IssuePriority = "low" | "medium" | "high";
 type IssueStatusFilter = "all" | "open" | "in_progress" | "resolved" | "closed";
+
+function getQuickActionLabel(action: string): string {
+  if (action === "report_issue") {
+    return "Report Issue";
+  }
+
+  if (action === "start_checklist") {
+    return "Start Checklist";
+  }
+
+  return action;
+}
+
+function getDefaultFieldValues(fields: FormTemplateField[]): Record<string, string> {
+  const defaults: Record<string, string> = {};
+  for (const field of fields) {
+    defaults[field.key] = field.type === "boolean" ? "false" : "";
+  }
+  return defaults;
+}
 
 export function ScanPage(): ReactElement {
   const { apiFetch } = useAuth();
@@ -64,6 +87,9 @@ export function ScanPage(): ReactElement {
   const [priority, setPriority] = useState<IssuePriority>("high");
   const [title, setTitle] = useState("Guard appears loose");
   const [description, setDescription] = useState("Observed movement near left guard during startup checks.");
+
+  const [selectedTemplateId, setSelectedTemplateId] = useState("");
+  const [formValuesByTemplate, setFormValuesByTemplate] = useState<Record<string, Record<string, string>>>({});
 
   const scanQuery = useQuery({
     queryKey: ["scan-context", submittedTarget],
@@ -85,6 +111,43 @@ export function ScanPage(): ReactElement {
       return apiFetch<IssueListResponse>(`/issues?${params.toString()}`);
     }
   });
+
+  const formsQuery = useQuery({
+    queryKey: ["machine-forms", machineId],
+    enabled: machineId.length > 0,
+    queryFn: () => {
+      const params = new URLSearchParams({
+        machineId,
+        status: "active",
+        limit: "20"
+      });
+      return apiFetch<FormListResponse>(`/forms?${params.toString()}`);
+    }
+  });
+
+  const templateItems = useMemo(() => formsQuery.data?.items ?? [], [formsQuery.data?.items]);
+
+  const effectiveSelectedTemplateId = useMemo(() => {
+    if (templateItems.length === 0) {
+      return "";
+    }
+
+    const hasSelected = templateItems.some((item) => item.templateId === selectedTemplateId);
+    return hasSelected ? selectedTemplateId : templateItems[0].templateId;
+  }, [selectedTemplateId, templateItems]);
+
+  const selectedTemplate = useMemo(
+    () => templateItems.find((item) => item.templateId === effectiveSelectedTemplateId) ?? null,
+    [effectiveSelectedTemplateId, templateItems]
+  );
+
+  const currentFormValues = useMemo(() => {
+    if (!selectedTemplate) {
+      return {};
+    }
+
+    return formValuesByTemplate[selectedTemplate.templateId] ?? getDefaultFieldValues(selectedTemplate.fields);
+  }, [formValuesByTemplate, selectedTemplate]);
 
   const issueMutation = useMutation({
     mutationFn: (payload: {
@@ -123,6 +186,39 @@ export function ScanPage(): ReactElement {
     }
   });
 
+  const checklistMutation = useMutation({
+    mutationFn: (payload: {
+      templateId: string;
+      machineId: string;
+      values: Array<{ key: string; value: string | number | boolean }>;
+    }) =>
+      apiFetch<FormSubmissionResponse>(`/forms/${payload.templateId}/submissions`, {
+        method: "POST",
+        body: {
+          machineId: payload.machineId,
+          values: payload.values
+        }
+      }),
+    onSuccess: (data) => {
+      toast.success(`Checklist submitted`, {
+        description: `Submission ${data.submissionId} stored with ${data.valuesStored} value(s).`
+      });
+      void queryClient.invalidateQueries({ queryKey: ["machine-forms", machineId] });
+    },
+    onError: (error) => {
+      if (isApiRequestError(error)) {
+        toast.error(`Checklist submission failed: ${error.code}`, {
+          description: error.message
+        });
+        return;
+      }
+
+      toast.error("Checklist submission failed", {
+        description: "Unexpected error occurred while saving checklist data."
+      });
+    }
+  });
+
   const scanErrorMessage = useMemo(() => {
     if (!scanQuery.error) {
       return null;
@@ -146,6 +242,18 @@ export function ScanPage(): ReactElement {
 
     return "Unexpected error while loading issues.";
   }, [issuesQuery.error]);
+
+  const formsErrorMessage = useMemo(() => {
+    if (!formsQuery.error) {
+      return null;
+    }
+
+    if (isApiRequestError(formsQuery.error)) {
+      return `${formsQuery.error.code}: ${formsQuery.error.message}`;
+    }
+
+    return "Unexpected error while loading checklists.";
+  }, [formsQuery.error]);
 
   function handleScanSubmit(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
@@ -175,13 +283,163 @@ export function ScanPage(): ReactElement {
     });
   }
 
+  function handleQuickAction(action: string): void {
+    if (action === "report_issue") {
+      setActiveTab("issues");
+      return;
+    }
+
+    if (action === "start_checklist") {
+      setActiveTab("forms");
+    }
+  }
+
+  function handleFormValueChange(fieldKey: string, value: string): void {
+    if (!selectedTemplate) {
+      return;
+    }
+
+    setFormValuesByTemplate((previous) => ({
+      ...previous,
+      [selectedTemplate.templateId]: {
+        ...currentFormValues,
+        [fieldKey]: value
+      }
+    }));
+  }
+
+  async function handleChecklistSubmit(event: FormEvent<HTMLFormElement>): Promise<void> {
+    event.preventDefault();
+
+    if (!selectedTemplate || !machineId) {
+      return;
+    }
+
+    const values: Array<{ key: string; value: string | number | boolean }> = [];
+    for (const field of selectedTemplate.fields) {
+      const rawValue = currentFormValues[field.key] ?? "";
+
+      if (field.type === "boolean") {
+        values.push({
+          key: field.key,
+          value: rawValue === "true"
+        });
+        continue;
+      }
+
+      if (rawValue.trim().length === 0) {
+        if (field.required) {
+          toast.error(`Missing required field`, {
+            description: `${field.label} is required before submitting.`
+          });
+          return;
+        }
+        continue;
+      }
+
+      if (field.type === "number") {
+        const numericValue = Number(rawValue);
+        if (!Number.isFinite(numericValue)) {
+          toast.error("Invalid numeric value", {
+            description: `${field.label} must be a valid number.`
+          });
+          return;
+        }
+
+        values.push({
+          key: field.key,
+          value: numericValue
+        });
+        continue;
+      }
+
+      values.push({
+        key: field.key,
+        value: rawValue.trim()
+      });
+    }
+
+    await checklistMutation.mutateAsync({
+      templateId: selectedTemplate.templateId,
+      machineId,
+      values
+    });
+
+    setFormValuesByTemplate((previous) => ({
+      ...previous,
+      [selectedTemplate.templateId]: getDefaultFieldValues(selectedTemplate.fields)
+    }));
+  }
+
+  function renderChecklistField(field: FormTemplateField): ReactElement {
+    const value = currentFormValues[field.key] ?? (field.type === "boolean" ? "false" : "");
+
+    if (field.type === "text") {
+      return (
+        <Input
+          id={`field-${field.key}`}
+          value={value}
+          onChange={(event) => handleFormValueChange(field.key, event.target.value)}
+          placeholder={field.required ? "Required" : "Optional"}
+          required={field.required}
+        />
+      );
+    }
+
+    if (field.type === "number") {
+      return (
+        <Input
+          id={`field-${field.key}`}
+          type="number"
+          step="any"
+          value={value}
+          onChange={(event) => handleFormValueChange(field.key, event.target.value)}
+          placeholder={field.required ? "Required number" : "Optional number"}
+          required={field.required}
+        />
+      );
+    }
+
+    if (field.type === "boolean") {
+      return (
+        <Select value={value} onValueChange={(nextValue) => handleFormValueChange(field.key, nextValue)}>
+          <SelectTrigger id={`field-${field.key}`} className="w-full bg-white">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="true">Yes</SelectItem>
+            <SelectItem value="false">No</SelectItem>
+          </SelectContent>
+        </Select>
+      );
+    }
+
+    return (
+      <Select
+        value={value.length > 0 ? value : undefined}
+        onValueChange={(nextValue) => handleFormValueChange(field.key, nextValue)}
+      >
+        <SelectTrigger id={`field-${field.key}`} className="w-full bg-white">
+          <SelectValue placeholder={field.required ? "Select option" : "Optional"} />
+        </SelectTrigger>
+        <SelectContent>
+          {field.options.map((option) => (
+            <SelectItem key={option} value={option}>
+              {option}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    );
+  }
+
   return (
     <div className="space-y-6">
       <section className="ui-surface px-5 py-5 md:px-6">
         <p className="ui-kicker">Operator Workflow</p>
         <h1 className="ui-page-title mt-2">Scan & Execute</h1>
         <p className="ui-subtitle mt-2 max-w-2xl">
-          Resolve machine context, open the current instruction, and report issues without leaving the station flow.
+          Resolve machine context, open the current instruction, complete checklists, and report issues without leaving the station flow.
         </p>
       </section>
 
@@ -265,21 +523,30 @@ export function ScanPage(): ReactElement {
               <CardContent>
                 <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
                   <TabsList className="grid h-auto w-full grid-cols-3 rounded-xl border border-zinc-900/10 bg-zinc-100 p-1">
-                    <TabsTrigger value="instructions" className="py-2 text-xs md:text-sm">Instructions</TabsTrigger>
-                    <TabsTrigger value="issues" className="py-2 text-xs md:text-sm">Issues</TabsTrigger>
-                    <TabsTrigger value="forms" className="py-2 text-xs md:text-sm">Forms</TabsTrigger>
+                    <TabsTrigger value="instructions" className="py-2 text-xs md:text-sm">
+                      Instructions
+                    </TabsTrigger>
+                    <TabsTrigger value="issues" className="py-2 text-xs md:text-sm">
+                      Issues
+                    </TabsTrigger>
+                    <TabsTrigger value="forms" className="py-2 text-xs md:text-sm">
+                      Forms
+                    </TabsTrigger>
                   </TabsList>
 
                   <TabsContent value="instructions" className="space-y-4">
                     <div className="flex flex-wrap gap-2">
                       {scanQuery.data.quickActions.map((quickAction) => (
-                        <Badge
+                        <Button
                           key={quickAction}
-                          variant="secondary"
-                          className="rounded-full border border-zinc-300 bg-zinc-100 px-3 py-1 text-xs text-zinc-700"
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          className="rounded-full bg-zinc-50"
+                          onClick={() => handleQuickAction(quickAction)}
                         >
-                          {quickAction}
-                        </Badge>
+                          {getQuickActionLabel(quickAction)}
+                        </Button>
                       ))}
                     </div>
 
@@ -393,17 +660,97 @@ export function ScanPage(): ReactElement {
                     )}
                   </TabsContent>
 
-                  <TabsContent value="forms" className="space-y-3">
-                    <div className="rounded-2xl border border-dashed border-zinc-900/18 bg-zinc-50 p-5">
-                      <p className="text-sm font-semibold text-zinc-900">Forms workflow not enabled in this R1 slice</p>
-                      <p className="mt-2 text-sm text-zinc-600">
-                        Planned next: checklist/form execution panel with signed step manifests and offline queue behavior.
-                      </p>
-                      <div className="mt-3 inline-flex items-center gap-2 rounded-full border border-zinc-300 bg-white px-3 py-1 text-xs text-zinc-600">
-                        <Wrench className="h-3.5 w-3.5" />
-                        Placeholder
+                  <TabsContent value="forms" className="space-y-4">
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="flex items-center gap-2 text-sm text-zinc-700">
+                        <ClipboardList className="h-4 w-4" />
+                        Checklist Templates
                       </div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="gap-2"
+                        onClick={() => void formsQuery.refetch()}
+                      >
+                        <RefreshCw className="h-4 w-4" />
+                        Refresh
+                      </Button>
                     </div>
+
+                    {formsQuery.isFetching ? (
+                      <div className="flex items-center gap-2 rounded-xl border border-zinc-900/12 bg-zinc-50 px-3 py-4 text-sm text-zinc-600">
+                        <LoaderCircle className="h-4 w-4 animate-spin" />
+                        Loading checklist templates...
+                      </div>
+                    ) : null}
+
+                    {formsErrorMessage ? (
+                      <Alert variant="destructive" className="border-red-300 bg-red-50 text-red-900">
+                        <TriangleAlert />
+                        <AlertTitle>Checklist load failed</AlertTitle>
+                        <AlertDescription>{formsErrorMessage}</AlertDescription>
+                      </Alert>
+                    ) : null}
+
+                    {formsQuery.data?.items.length ? (
+                      <div className="space-y-4">
+                        <div className="space-y-2">
+                          <Label htmlFor="template-selector">Template</Label>
+                          <Select value={effectiveSelectedTemplateId} onValueChange={setSelectedTemplateId}>
+                            <SelectTrigger id="template-selector" className="w-full bg-white">
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {formsQuery.data.items.map((template) => (
+                                <SelectItem key={template.templateId} value={template.templateId}>
+                                  {template.title}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
+                        </div>
+
+                        {selectedTemplate ? (
+                          <form className="space-y-4 rounded-2xl border border-zinc-900/12 bg-zinc-50/80 p-4" onSubmit={handleChecklistSubmit}>
+                            <div>
+                              <p className="text-sm font-semibold text-zinc-900">{selectedTemplate.title}</p>
+                              {selectedTemplate.description ? (
+                                <p className="mt-1 text-xs text-zinc-600">{selectedTemplate.description}</p>
+                              ) : null}
+                              {selectedTemplate.latestSubmission ? (
+                                <p className="mt-2 text-[11px] text-zinc-500">
+                                  Last submitted {dayjs(selectedTemplate.latestSubmission.createdAt).format("YYYY-MM-DD HH:mm:ss")} by{" "}
+                                  {selectedTemplate.latestSubmission.submittedBy.displayName}
+                                </p>
+                              ) : null}
+                            </div>
+
+                            <Separator />
+
+                            <div className="grid gap-4 md:grid-cols-2">
+                              {selectedTemplate.fields.map((field) => (
+                                <div key={field.fieldId} className="space-y-2">
+                                  <Label htmlFor={`field-${field.key}`}>
+                                    {field.label}
+                                    {field.required ? " *" : ""}
+                                  </Label>
+                                  {renderChecklistField(field)}
+                                </div>
+                              ))}
+                            </div>
+
+                            <Button type="submit" className="w-full" disabled={checklistMutation.isPending}>
+                              {checklistMutation.isPending ? "Submitting checklist..." : "Submit Checklist"}
+                            </Button>
+                          </form>
+                        ) : null}
+                      </div>
+                    ) : (
+                      <div className="rounded-xl border border-dashed border-zinc-900/18 bg-zinc-50 px-4 py-6 text-sm text-zinc-600">
+                        No active checklist templates are configured for this machine.
+                      </div>
+                    )}
                   </TabsContent>
                 </Tabs>
               </CardContent>

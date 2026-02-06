@@ -89,6 +89,27 @@ This document defines exact R1 journeys for pilot go-live (one line, 20-50 users
 - SLA timer starts at creation timestamp.
 - Notification dispatch is queued and traceable.
 
+## Journey 5: Operator or supervisor posts factory feed update
+
+### Actor
+- Operator or Supervisor
+
+### Preconditions
+- Actor authenticated with line scope access
+
+### Main Flow
+1. Actor opens `Feed`.
+2. Actor selects post type (`announcement` or `call_for_help`) and line context.
+3. Actor enters title/message and submits post.
+4. System stores post and audit event.
+5. Feed stream refreshes with new post at top.
+
+### Acceptance Criteria
+- Post is only visible to users with valid scope for the post line.
+- `call_for_help` posts are visually distinct from announcements.
+- Feed records include author identity, line, optional machine, and timestamp.
+- Audit trail records immutable `feed.post_created` event.
+
 ## Non-Functional Criteria for R1 Journeys
 - Offline queue enabled for issue creation and form submission.
 - 99% queued operations sync within 15 minutes of reconnect.

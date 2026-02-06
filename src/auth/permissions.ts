@@ -4,11 +4,65 @@ import { AppError } from "../lib/errors.js";
 import type { AuthContext, Permission } from "./types.js";
 
 const rolePermissions: Record<string, Permission[]> = {
-  operator: ["scan:read", "work_instruction:read", "signature:create", "issue:read", "issue:create"],
-  supervisor: ["scan:read", "work_instruction:read", "signature:create", "issue:read", "issue:create", "audit:read"],
-  department_manager: ["scan:read", "work_instruction:read", "signature:create", "issue:read", "issue:create", "audit:read"],
-  plant_admin: ["scan:read", "work_instruction:read", "signature:create", "issue:read", "issue:create", "audit:read"],
-  system_admin: ["scan:read", "work_instruction:read", "signature:create", "issue:read", "issue:create", "audit:read"]
+  operator: [
+    "scan:read",
+    "work_instruction:read",
+    "signature:create",
+    "issue:read",
+    "issue:create",
+    "form:read",
+    "form:create",
+    "feed:read",
+    "feed:create"
+  ],
+  supervisor: [
+    "scan:read",
+    "work_instruction:read",
+    "signature:create",
+    "issue:read",
+    "issue:create",
+    "form:read",
+    "form:create",
+    "feed:read",
+    "feed:create",
+    "audit:read"
+  ],
+  department_manager: [
+    "scan:read",
+    "work_instruction:read",
+    "signature:create",
+    "issue:read",
+    "issue:create",
+    "form:read",
+    "form:create",
+    "feed:read",
+    "feed:create",
+    "audit:read"
+  ],
+  plant_admin: [
+    "scan:read",
+    "work_instruction:read",
+    "signature:create",
+    "issue:read",
+    "issue:create",
+    "form:read",
+    "form:create",
+    "feed:read",
+    "feed:create",
+    "audit:read"
+  ],
+  system_admin: [
+    "scan:read",
+    "work_instruction:read",
+    "signature:create",
+    "issue:read",
+    "issue:create",
+    "form:read",
+    "form:create",
+    "feed:read",
+    "feed:create",
+    "audit:read"
+  ]
 };
 
 const privilegedRoles = new Set(["plant_admin", "system_admin"]);

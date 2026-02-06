@@ -30,6 +30,12 @@
 - List row: timestamp, actor, action, entity version
 - Export button: `Export CSV`
 
+## Screen 6: Factory Feed
+- Composer fields: `Type`, `Line`, optional `Machine`, `Title`, `Message`
+- Feed filters: `Line`, `Type`
+- Post card fields: type badge, line/machine context, message, author, timestamp
+- Primary actions: `Publish Post`, `Refresh`
+
 ## Accessibility and Usability Constraints
 - Minimum touch target: 44x44 px
 - Body text minimum: 16 px on tablets

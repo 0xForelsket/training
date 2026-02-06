@@ -55,6 +55,51 @@ export interface ScanContextResponse {
   quickActions: string[];
 }
 
+export type FormFieldType = "text" | "number" | "boolean" | "select";
+
+export interface FormTemplateField {
+  fieldId: string;
+  key: string;
+  label: string;
+  type: FormFieldType;
+  required: boolean;
+  order: number;
+  options: string[];
+}
+
+export interface FormTemplateSummary {
+  templateId: string;
+  machineId: string;
+  title: string;
+  description: string | null;
+  status: "active" | "archived";
+  createdAt: string;
+  fields: FormTemplateField[];
+  latestSubmission: {
+    submissionId: string;
+    status: string;
+    createdAt: string;
+    submittedBy: {
+      id: string;
+      displayName: string;
+      email: string;
+    };
+  } | null;
+}
+
+export interface FormListResponse {
+  items: FormTemplateSummary[];
+}
+
+export interface FormSubmissionResponse {
+  submissionId: string;
+  templateId: string;
+  machineId: string;
+  status: string;
+  createdAt: string;
+  valuesStored: number;
+}
+
 export interface WorkInstructionResponse {
   instructionId: string;
   title: string;
@@ -121,3 +166,26 @@ export interface AuditEventItem {
 export interface AuditEventsResponse {
   items: AuditEventItem[];
 }
+
+export type FeedPostType = "announcement" | "call_for_help";
+
+export interface FeedPostItem {
+  postId: string;
+  type: FeedPostType;
+  line: string;
+  machineId: string | null;
+  title: string;
+  message: string;
+  createdAt: string;
+  author: {
+    id: string;
+    displayName: string;
+    email: string;
+  };
+}
+
+export interface FeedListResponse {
+  items: FeedPostItem[];
+}
+
+export type FeedCreateResponse = FeedPostItem;

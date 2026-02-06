@@ -22,6 +22,10 @@ const AuditPage = lazy(async () => ({
   default: (await import("@/features/audit/audit-page")).AuditPage
 }));
 
+const FeedPage = lazy(async () => ({
+  default: (await import("@/features/feed/feed-page")).FeedPage
+}));
+
 const NotFoundPage = lazy(async () => ({
   default: (await import("@/pages/not-found-page")).NotFoundPage
 }));
@@ -50,6 +54,7 @@ export default function App(): ReactElement {
                   <Route path="/scan" element={<ScanPage />} />
                   <Route path="/instructions/:instructionId" element={<InstructionPage />} />
                   <Route path="/audit" element={<AuditPage />} />
+                  <Route path="/feed" element={<FeedPage />} />
                 </Route>
               </Route>
 

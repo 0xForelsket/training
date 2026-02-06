@@ -54,44 +54,66 @@ enum IssuePriority {
   critical
 }
 
+enum FormTemplateStatus {
+  active
+  archived
+}
+
+enum FormFieldType {
+  text
+  number
+  boolean
+  select
+}
+
+enum FeedPostType {
+  announcement
+  call_for_help
+}
+
 model User {
-  id                    String       @id @default(cuid())
-  email                 String       @unique
-  displayName           String
-  role                  String
-  authSecret            String
-  loginFailedAttempts   Int          @default(0)
-  loginLockedUntil      DateTime?
-  signatureFailedAttempts Int        @default(0)
-  signatureLockedUntil  DateTime?
-  createdAt             DateTime     @default(now())
-  signatures            ESignature[]
-  auditEvents           AuditEvent[] @relation("AuditActor")
-  reportedIssues        Issue[]      @relation("IssueReporter")
-  scopes                UserScope[]
-  sessions              AuthSession[]
+  id                      String           @id @default(cuid())
+  email                   String           @unique
+  displayName             String
+  role                    String
+  authSecret              String
+  loginFailedAttempts     Int              @default(0)
+  loginLockedUntil        DateTime?
+  signatureFailedAttempts Int              @default(0)
+  signatureLockedUntil    DateTime?
+  createdAt               DateTime         @default(now())
+  signatures              ESignature[]
+  auditEvents             AuditEvent[]     @relation("AuditActor")
+  reportedIssues          Issue[]          @relation("IssueReporter")
+  formSubmissions         FormSubmission[] @relation("FormSubmittedBy")
+  feedPosts               FeedPost[]       @relation("FeedAuthor")
+  scopes                  UserScope[]
+  sessions                AuthSession[]
 }
 
 model Machine {
-  id             String            @id
-  name           String
-  line           String
-  workstation    String?
-  createdAt      DateTime          @default(now())
-  instructions   WorkInstruction[]
-  issues         Issue[]
-  assetCodes     AssetCode[]
+  id              String            @id
+  name            String
+  line            String
+  workstation     String?
+  createdAt       DateTime          @default(now())
+  instructions    WorkInstruction[]
+  issues          Issue[]
+  formTemplates   FormTemplate[]
+  formSubmissions FormSubmission[]
+  feedPosts       FeedPost[]
+  assetCodes      AssetCode[]
 }
 
 model AssetCode {
-  id         String    @id @default(cuid())
-  assetType  AssetType
-  assetId    String
-  codeValue  String    @unique
-  label      String?
-  machineId  String?
-  machine    Machine?  @relation(fields: [machineId], references: [id])
-  createdAt  DateTime  @default(now())
+  id        String    @id @default(cuid())
+  assetType AssetType
+  assetId   String
+  codeValue String    @unique
+  label     String?
+  machineId String?
+  machine   Machine?  @relation(fields: [machineId], references: [id])
+  createdAt DateTime  @default(now())
 
   @@index([assetType, assetId])
 }
@@ -142,34 +164,113 @@ model ESignature {
 }
 
 model AuditEvent {
-  id          String    @id @default(cuid())
+  id          String   @id @default(cuid())
   actorUserId String?
-  actorUser   User?     @relation("AuditActor", fields: [actorUserId], references: [id])
+  actorUser   User?    @relation("AuditActor", fields: [actorUserId], references: [id])
   action      String
   entityType  String
   entityId    String
   metadata    Json?
-  occurredAt  DateTime  @default(now())
+  occurredAt  DateTime @default(now())
 
   @@index([entityType, entityId, occurredAt])
   @@index([actorUserId])
 }
 
 model Issue {
-  id             String       @id @default(cuid())
+  id             String        @id @default(cuid())
   reporterUserId String
-  reporter       User         @relation("IssueReporter", fields: [reporterUserId], references: [id])
+  reporter       User          @relation("IssueReporter", fields: [reporterUserId], references: [id])
   machineId      String
-  machine        Machine      @relation(fields: [machineId], references: [id])
+  machine        Machine       @relation(fields: [machineId], references: [id])
   category       String
   priority       IssuePriority
   title          String
   description    String
-  status         IssueStatus  @default(open)
-  createdAt      DateTime     @default(now())
+  status         IssueStatus   @default(open)
+  createdAt      DateTime      @default(now())
 
   @@index([machineId, status])
   @@index([reporterUserId])
+}
+
+model FormTemplate {
+  id          String             @id @default(cuid())
+  machineId   String
+  machine     Machine            @relation(fields: [machineId], references: [id])
+  title       String
+  description String?
+  status      FormTemplateStatus @default(active)
+  createdById String?
+  createdAt   DateTime           @default(now())
+  fields      FormField[]
+  submissions FormSubmission[]
+
+  @@index([machineId, status])
+}
+
+model FormField {
+  id         String                @id @default(cuid())
+  templateId String
+  template   FormTemplate          @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  key        String
+  label      String
+  type       FormFieldType
+  required   Boolean               @default(false)
+  order      Int
+  options    Json?
+  createdAt  DateTime              @default(now())
+  values     FormSubmissionValue[]
+
+  @@unique([templateId, key])
+  @@index([templateId, order])
+}
+
+model FormSubmission {
+  id                String                @id @default(cuid())
+  templateId        String
+  template          FormTemplate          @relation(fields: [templateId], references: [id])
+  machineId         String
+  machine           Machine               @relation(fields: [machineId], references: [id])
+  submittedByUserId String
+  submittedBy       User                  @relation("FormSubmittedBy", fields: [submittedByUserId], references: [id])
+  status            String                @default("submitted")
+  createdAt         DateTime              @default(now())
+  values            FormSubmissionValue[]
+
+  @@index([templateId, createdAt])
+  @@index([machineId, createdAt])
+  @@index([submittedByUserId])
+}
+
+model FormSubmissionValue {
+  id           String         @id @default(cuid())
+  submissionId String
+  submission   FormSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  fieldId      String
+  field        FormField      @relation(fields: [fieldId], references: [id])
+  value        Json
+  createdAt    DateTime       @default(now())
+
+  @@unique([submissionId, fieldId])
+  @@index([fieldId])
+}
+
+model FeedPost {
+  id           String       @id @default(cuid())
+  authorUserId String
+  author       User         @relation("FeedAuthor", fields: [authorUserId], references: [id])
+  line         String
+  machineId    String?
+  machine      Machine?     @relation(fields: [machineId], references: [id])
+  type         FeedPostType
+  title        String
+  message      String
+  createdAt    DateTime     @default(now())
+
+  @@index([line, createdAt])
+  @@index([machineId, createdAt])
+  @@index([authorUserId])
 }
 
 model UserScope {
@@ -202,13 +303,13 @@ model AuthSession {
 }
 
 model RefreshToken {
-  id         String      @id @default(cuid())
-  sessionId  String
-  session    AuthSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
-  tokenHash  String      @unique
-  createdAt  DateTime    @default(now())
-  expiresAt  DateTime
-  revokedAt  DateTime?
+  id        String      @id @default(cuid())
+  sessionId String
+  session   AuthSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  tokenHash String      @unique
+  createdAt DateTime    @default(now())
+  expiresAt DateTime
+  revokedAt DateTime?
 
   @@index([sessionId])
   @@index([expiresAt])

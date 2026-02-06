@@ -10,11 +10,15 @@ This repo contains:
   - Part 11-style e-signature capture
   - Audit event query
   - Issue creation
+  - Forms and checklist submission
+  - Factory feed posts (announcements/call-for-help)
 - Bun + React + Vite frontend thin slice in `web/` (shadcn/ui):
   - Login with lockout/rate-limit error handling
   - Scan context and issue creation
+  - Checklist execution and submission in scan context
   - Instruction detail + signature re-auth modal
   - Supervisor audit filtering + CSV export
+  - Factory feed stream and post composer
 
 ## Prerequisites
 - Bun `>=1.3`
@@ -114,6 +118,10 @@ Frontend uses dev proxy to backend at `http://localhost:3000` by default.
 - `GET /api/v1/audit-events`
 - `GET /api/v1/issues`
 - `POST /api/v1/issues`
+- `GET /api/v1/forms`
+- `POST /api/v1/forms/:templateId/submissions`
+- `GET /api/v1/feed`
+- `POST /api/v1/feed`
 
 ## Seed Data
 - Machine: `M-100`
