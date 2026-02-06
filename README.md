@@ -23,6 +23,7 @@ This repo contains:
   - Supervisor audit filtering + CSV export
   - Factory feed stream and post composer
   - Post-R1 skills matrix core APIs (backend-first)
+  - Post-R1 MES KPI dashboard (line/machine filters with auto-refresh)
 
 ## Prerequisites
 - Bun `>=1.3`

@@ -2,6 +2,9 @@
 
 Use this as the execution tracker for post-R1 rollout work.
 
+Note:
+- Full in-app MES scope (beyond the R2-004 adapter/dashboard) is tracked as `R2.5` in `docs/backlog/r25_mes_epic.md`.
+
 ## Status Legend
 - `[x]` Done
 - `[-]` In Progress

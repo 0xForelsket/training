@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { ActivitySquare, Blocks, FileClock, LogOut, Megaphone, PanelLeft, QrCode, UsersRound } from "lucide-react";
+import { ActivitySquare, Blocks, FileClock, Gauge, LogOut, Megaphone, PanelLeft, QrCode, UsersRound } from "lucide-react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import {
@@ -23,6 +23,7 @@ const navItems = [
   { to: "/scan", label: "Scan", icon: QrCode },
   { to: "/skills", label: "Skills", icon: UsersRound },
   { to: "/huddle", label: "Huddle", icon: Blocks },
+  { to: "/mes", label: "MES", icon: Gauge },
   { to: "/audit", label: "Audit", icon: FileClock },
   { to: "/feed", label: "Feed", icon: Megaphone },
 ];

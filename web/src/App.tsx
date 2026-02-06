@@ -34,6 +34,10 @@ const HuddlePage = lazy(async () => ({
   default: (await import("@/features/huddle/huddle-page")).HuddlePage
 }));
 
+const MesPage = lazy(async () => ({
+  default: (await import("@/features/mes/mes-page")).MesPage
+}));
+
 const NotFoundPage = lazy(async () => ({
   default: (await import("@/pages/not-found-page")).NotFoundPage
 }));
@@ -65,6 +69,7 @@ export default function App(): ReactElement {
                   <Route path="/feed" element={<FeedPage />} />
                   <Route path="/skills" element={<SkillsPage />} />
                   <Route path="/huddle" element={<HuddlePage />} />
+                  <Route path="/mes" element={<MesPage />} />
                 </Route>
               </Route>
 

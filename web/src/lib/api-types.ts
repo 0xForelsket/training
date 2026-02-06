@@ -376,3 +376,38 @@ export interface HuddleBoardResponse {
 
 export type HuddleCardCreateResponse = HuddleCardItem;
 export type HuddleCardUpdateResponse = HuddleCardItem;
+
+export type MesKpiTrend = "up" | "down" | "flat";
+export type MesKpiStatus = "on_track" | "watch" | "off_track";
+export type MesKpiSourceDriver = "mock" | "http";
+
+export interface MesKpiItem {
+  kpiKey: string;
+  label: string;
+  value: number;
+  unit: string;
+  target: number;
+  trend: MesKpiTrend;
+  status: MesKpiStatus;
+  machineId: string | null;
+  capturedAt: string;
+}
+
+export interface MesKpiSnapshotResponse {
+  line: string;
+  machineId: string | null;
+  windowMinutes: number;
+  capturedAt: string;
+  source: {
+    driver: MesKpiSourceDriver;
+    attempts: number;
+    timeoutMs: number;
+    maxAttempts: number;
+  };
+  items: MesKpiItem[];
+  summary: {
+    onTrack: number;
+    watch: number;
+    offTrack: number;
+  };
+}

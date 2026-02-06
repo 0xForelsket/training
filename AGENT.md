@@ -6,6 +6,10 @@ This file is the working memory + runbook for contributors implementing the R1 t
 
 ## Post-R1 Increment Snapshot
 
+Naming update:
+- Full in-app MES product scope is tracked as `R2.5` (see `docs/backlog/r25_mes_epic.md`).
+- Existing `R2-004` remains the mock-first/read-only MES KPI adapter + dashboard slice.
+
 Started post-R1 work:
 - R2 Skills Matrix core (backend-first) is now implemented:
   - `GET /api/v1/skills`
@@ -38,7 +42,10 @@ Started post-R1 work:
 - Frontend pages added:
   - `web/src/features/skills/skills-page.tsx`
   - `web/src/features/huddle/huddle-page.tsx`
+- Frontend MES KPI page added:
+  - `web/src/features/mes/mes-page.tsx`
 - E2E coverage added: `tests/e2e/r2-skills-huddle.spec.ts`
+- E2E coverage added for MES dashboard: `tests/e2e/r2-mes-kpi.spec.ts`
 
 ## R1 Status Snapshot
 
@@ -165,6 +172,7 @@ Post-R1 MES KPI workflow:
 2. API enforces line scope and validates machine-line consistency.
 3. Adapter returns mock KPI snapshot by default (`MES_KPI_DRIVER=mock`).
 4. In `http` mode, adapter applies timeout + retry controls before returning snapshot or explicit upstream error.
+5. Frontend `/mes` dashboard visualizes KPI status cards, trend direction, and filterable machine window.
 
 ### 4) Database Change Workflow
 
@@ -238,6 +246,7 @@ Frontend workflow pages:
 - `web/src/features/feed/feed-page.tsx`
 - `web/src/features/skills/skills-page.tsx`
 - `web/src/features/huddle/huddle-page.tsx`
+- `web/src/features/mes/mes-page.tsx`
 - `web/src/lib/offline-queue.ts`
 
 Contracts and specs:

@@ -41,6 +41,18 @@ const huddleCardStatusLabels: Record<string, string> = {
   done: "Done",
 };
 
+const mesKpiStatusLabels: Record<string, string> = {
+  on_track: "On Track",
+  watch: "Watch",
+  off_track: "Off Track",
+};
+
+const mesKpiTrendLabels: Record<string, string> = {
+  up: "Up",
+  down: "Down",
+  flat: "Flat",
+};
+
 const errorCodeLabels: Record<string, string> = {
   ACCOUNT_LOCKED: "Account Locked",
   RATE_LIMITED: "Rate Limited",
@@ -77,6 +89,14 @@ export function skillAssignmentStatusLabel(status: string): string {
 
 export function huddleCardStatusLabel(status: string): string {
   return huddleCardStatusLabels[status] ?? status;
+}
+
+export function mesKpiStatusLabel(status: string): string {
+  return mesKpiStatusLabels[status] ?? status;
+}
+
+export function mesKpiTrendLabel(trend: string): string {
+  return mesKpiTrendLabels[trend] ?? trend;
 }
 
 export function errorCodeLabel(code: string): string {
