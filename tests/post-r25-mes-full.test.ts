@@ -284,6 +284,135 @@ describe("R2.5 full MES scope", () => {
     expect(scheduled.body.schedulerNote).toBe("Moved after changeover.");
   });
 
+  it("blocks planning against maintenance windows and PM lockouts", async () => {
+    const createdWorkOrder = await request(app)
+      .post("/api/v1/mes/work-orders")
+      .set("Authorization", bearer(plannerAccessToken))
+      .send({
+        line: "Line A",
+        machineId: "M-100",
+        orderCode: `WO-BLOCK-${Date.now()}`,
+        partNumber: "PN-BLOCK-01",
+        targetQuantity: 140,
+        plannedDurationMinutes: 90,
+        operations: [
+          { sequence: 10, code: "OP-SET", name: "Setup", assignedUserId: operatorUserId },
+          { sequence: 20, code: "OP-RUN", name: "Run", assignedUserId: operatorUserId }
+        ]
+      })
+      .expect(201);
+
+    const windowStart = new Date(Date.now() + 1000 * 60 * 60 * 6);
+    const windowEnd = new Date(windowStart.getTime() + 1000 * 60 * 60);
+
+    const maintenanceWindow = await request(app)
+      .post("/api/v1/mes/maintenance-windows")
+      .set("Authorization", bearer(plannerAccessToken))
+      .send({
+        line: "Line A",
+        machineId: "M-100",
+        title: "Weekly lubrication",
+        reason: "Planned PM stop for lubrication.",
+        startsAt: windowStart.toISOString(),
+        endsAt: windowEnd.toISOString()
+      })
+      .expect(201);
+
+    const blockedByWindow = await request(app)
+      .patch(`/api/v1/mes/dispatch/work-orders/${createdWorkOrder.body.workOrderId}/schedule`)
+      .set("Authorization", bearer(plannerAccessToken))
+      .send({
+        machineId: "M-100",
+        plannedDurationMinutes: 90,
+        scheduledStartAt: new Date(windowStart.getTime() + 1000 * 60 * 10).toISOString()
+      })
+      .expect(409);
+
+    expect(blockedByWindow.body.error.code).toBe("MAINTENANCE_WINDOW_CONFLICT");
+
+    await request(app)
+      .patch(`/api/v1/mes/maintenance-windows/${maintenanceWindow.body.windowId}/status`)
+      .set("Authorization", bearer(plannerAccessToken))
+      .send({
+        status: "completed",
+        closureNote: "Window closed after PM completion."
+      })
+      .expect(200);
+
+    await request(app)
+      .post("/api/v1/mes/pm-tasks")
+      .set("Authorization", bearer(plannerAccessToken))
+      .send({
+        line: "Line A",
+        machineId: "M-100",
+        title: "Planner cannot open PM lockout",
+        lockPlanning: true
+      })
+      .expect(403);
+
+    const pmTask = await request(app)
+      .post("/api/v1/mes/pm-tasks")
+      .set("Authorization", bearer(supervisorAccessToken))
+      .send({
+        line: "Line A",
+        machineId: "M-100",
+        title: "Seal actuator inspection",
+        description: "Required inspection before production restart.",
+        lockPlanning: true
+      })
+      .expect(201);
+
+    const blockedByPm = await request(app)
+      .patch(`/api/v1/mes/dispatch/work-orders/${createdWorkOrder.body.workOrderId}/schedule`)
+      .set("Authorization", bearer(plannerAccessToken))
+      .send({
+        machineId: "M-100",
+        plannedDurationMinutes: 90,
+        scheduledStartAt: new Date(windowEnd.getTime() + 1000 * 60 * 15).toISOString()
+      })
+      .expect(409);
+
+    expect(blockedByPm.body.error.code).toBe("PM_LOCKOUT_ACTIVE");
+
+    await request(app)
+      .patch(`/api/v1/mes/pm-tasks/${pmTask.body.taskId}/status`)
+      .set("Authorization", bearer(supervisorAccessToken))
+      .send({
+        status: "resolved",
+        resolutionNote: "Actuator inspection completed and signed off."
+      })
+      .expect(200);
+
+    const scheduled = await request(app)
+      .patch(`/api/v1/mes/dispatch/work-orders/${createdWorkOrder.body.workOrderId}/schedule`)
+      .set("Authorization", bearer(plannerAccessToken))
+      .send({
+        machineId: "M-100",
+        plannedDurationMinutes: 90,
+        scheduledStartAt: new Date(windowEnd.getTime() + 1000 * 60 * 30).toISOString(),
+        dueAt: new Date(windowEnd.getTime() + 1000 * 60 * 240).toISOString(),
+        schedulerNote: "Planned after PM lockout resolved."
+      })
+      .expect(200);
+
+    expect(scheduled.body.schedulerNote).toContain("after PM lockout");
+
+    const board = await request(app)
+      .get("/api/v1/mes/dispatch/board")
+      .set("Authorization", bearer(supervisorAccessToken))
+      .query({ line: "Line A" })
+      .expect(200);
+
+    expect(board.body.summary.maintenanceWindows).toBeGreaterThanOrEqual(0);
+    expect(board.body.summary.pmLockouts).toBeGreaterThanOrEqual(0);
+
+    const boardItem = board.body.items.find(
+      (item: { workOrderId: string }) => item.workOrderId === createdWorkOrder.body.workOrderId
+    );
+    expect(boardItem).toBeDefined();
+    expect(boardItem.isPlanningLocked).toBe(false);
+  });
+
   it("supports exception create, acknowledge, resolve, and role guardrails", async () => {
     const baselineBoard = await request(app)
       .get("/api/v1/mes/dispatch/board")

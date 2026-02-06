@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactElement } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import dayjs from "dayjs";
-import { CalendarRange, Clock3, GripVertical, RefreshCw, TriangleAlert } from "lucide-react";
+import { CalendarRange, Clock3, GripVertical, RefreshCw, ShieldBan, TriangleAlert, Wrench } from "lucide-react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { useAuth } from "@/app/auth-context";
@@ -28,7 +28,13 @@ import type {
   MesChangeoverStandardCreateResponse,
   MesChangeoverStandardListResponse,
   MesChangeoverStandardUpdateResponse,
-  MesDispatchBoardResponse
+  MesDispatchBoardResponse,
+  MesMaintenanceWindowCreateResponse,
+  MesMaintenanceWindowListResponse,
+  MesMaintenanceWindowUpdateResponse,
+  MesPmTaskCreateResponse,
+  MesPmTaskListResponse,
+  MesPmTaskUpdateResponse
 } from "@/lib/api-types";
 import { hasSessionPermission } from "@/lib/permissions";
 
@@ -69,12 +75,36 @@ function runStatusBadgeClass(status: string): string {
   return "border-red-300 bg-red-50 text-red-700";
 }
 
+function maintenanceStatusBadgeClass(status: string): string {
+  if (status === "scheduled") {
+    return "border-amber-300 bg-amber-50 text-amber-700";
+  }
+  if (status === "completed") {
+    return "border-emerald-300 bg-emerald-50 text-emerald-700";
+  }
+  return "border-zinc-300 bg-zinc-100 text-zinc-700";
+}
+
+function pmStatusBadgeClass(status: string): string {
+  if (status === "open") {
+    return "border-red-300 bg-red-50 text-red-700";
+  }
+  if (status === "in_progress") {
+    return "border-amber-300 bg-amber-50 text-amber-700";
+  }
+  if (status === "resolved") {
+    return "border-emerald-300 bg-emerald-50 text-emerald-700";
+  }
+  return "border-zinc-300 bg-zinc-100 text-zinc-700";
+}
+
 export function MesPlannerPage(): ReactElement {
   const { apiFetch, session } = useAuth();
   const queryClient = useQueryClient();
 
   const canPlan = useMemo(() => hasSessionPermission(session, "mes:plan"), [session]);
   const canExecute = useMemo(() => hasSessionPermission(session, "mes:execute"), [session]);
+  const canManage = useMemo(() => hasSessionPermission(session, "mes:manage"), [session]);
 
   const lineOptions = useMemo(() => getLineScopes(session?.user.scopes), [session?.user.scopes]);
   const [selectedLineState, setSelectedLineState] = useState("");
@@ -101,6 +131,19 @@ export function MesPlannerPage(): ReactElement {
   const [planRunNote, setPlanRunNote] = useState("");
 
   const [runNoteDrafts, setRunNoteDrafts] = useState<Record<string, string>>({});
+  const [windowTitle, setWindowTitle] = useState("");
+  const [windowMachineId, setWindowMachineId] = useState("");
+  const [windowReason, setWindowReason] = useState("");
+  const [windowStartAt, setWindowStartAt] = useState("");
+  const [windowEndAt, setWindowEndAt] = useState("");
+  const [windowClosureDrafts, setWindowClosureDrafts] = useState<Record<string, string>>({});
+
+  const [pmTitle, setPmTitle] = useState("");
+  const [pmMachineId, setPmMachineId] = useState("");
+  const [pmDescription, setPmDescription] = useState("");
+  const [pmDueAt, setPmDueAt] = useState("");
+  const [pmLockPlanning, setPmLockPlanning] = useState("true");
+  const [pmResolutionDrafts, setPmResolutionDrafts] = useState<Record<string, string>>({});
 
   const dispatchQuery = useQuery({
     queryKey: ["mes-planner-dispatch", selectedLine],
@@ -133,6 +176,31 @@ export function MesPlannerPage(): ReactElement {
     queryFn: () =>
       apiFetch<MesChangeoverRunListResponse>(
         `/mes/changeover-runs?${new URLSearchParams({
+          line: selectedLine,
+          limit: "100"
+        }).toString()}`
+      )
+  });
+
+  const maintenanceQuery = useQuery({
+    queryKey: ["mes-maintenance-windows", selectedLine],
+    enabled: selectedLine.length > 0,
+    queryFn: () =>
+      apiFetch<MesMaintenanceWindowListResponse>(
+        `/mes/maintenance-windows?${new URLSearchParams({
+          line: selectedLine,
+          includePast: "false",
+          limit: "100"
+        }).toString()}`
+      )
+  });
+
+  const pmTasksQuery = useQuery({
+    queryKey: ["mes-pm-tasks", selectedLine],
+    enabled: selectedLine.length > 0,
+    queryFn: () =>
+      apiFetch<MesPmTaskListResponse>(
+        `/mes/pm-tasks?${new URLSearchParams({
           line: selectedLine,
           limit: "100"
         }).toString()}`
@@ -295,9 +363,151 @@ export function MesPlannerPage(): ReactElement {
     }
   });
 
+  const createMaintenanceWindowMutation = useMutation({
+    mutationFn: () =>
+      apiFetch<MesMaintenanceWindowCreateResponse>("/mes/maintenance-windows", {
+        method: "POST",
+        body: {
+          line: selectedLine,
+          machineId: windowMachineId.trim() || undefined,
+          title: windowTitle.trim(),
+          reason: windowReason.trim() || undefined,
+          startsAt: new Date(windowStartAt).toISOString(),
+          endsAt: new Date(windowEndAt).toISOString()
+        }
+      }),
+    onSuccess: (created) => {
+      toast.success("Maintenance window reserved", {
+        description: `${created.title} is now blocking planning during its window.`
+      });
+      setWindowTitle("");
+      setWindowReason("");
+      setWindowStartAt("");
+      setWindowEndAt("");
+      void Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["mes-maintenance-windows", selectedLine] }),
+        queryClient.invalidateQueries({ queryKey: ["mes-planner-dispatch", selectedLine] })
+      ]);
+    },
+    onError: (error) => {
+      if (isApiRequestError(error)) {
+        toast.error("Could not create maintenance window", { description: error.message });
+        return;
+      }
+      toast.error("Could not create maintenance window", {
+        description: "Unexpected error while creating maintenance reservation."
+      });
+    }
+  });
+
+  const updateMaintenanceWindowStatusMutation = useMutation({
+    mutationFn: (payload: { windowId: string; status: "completed" | "cancelled"; closureNote?: string }) =>
+      apiFetch<MesMaintenanceWindowUpdateResponse>(`/mes/maintenance-windows/${payload.windowId}/status`, {
+        method: "PATCH",
+        body: {
+          status: payload.status,
+          closureNote: payload.closureNote
+        }
+      }),
+    onSuccess: (updated) => {
+      toast.success("Maintenance window updated", {
+        description: `${updated.title} is now ${updated.status}.`
+      });
+      setWindowClosureDrafts((current) => ({ ...current, [updated.windowId]: "" }));
+      void Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["mes-maintenance-windows", selectedLine] }),
+        queryClient.invalidateQueries({ queryKey: ["mes-planner-dispatch", selectedLine] })
+      ]);
+    },
+    onError: (error) => {
+      if (isApiRequestError(error)) {
+        toast.error("Could not update maintenance window", { description: error.message });
+        return;
+      }
+      toast.error("Could not update maintenance window", { description: "Unexpected status update error." });
+    }
+  });
+
+  const createPmTaskMutation = useMutation({
+    mutationFn: () =>
+      apiFetch<MesPmTaskCreateResponse>("/mes/pm-tasks", {
+        method: "POST",
+        body: {
+          line: selectedLine,
+          machineId: pmMachineId.trim() || undefined,
+          title: pmTitle.trim(),
+          description: pmDescription.trim() || undefined,
+          dueAt: pmDueAt ? new Date(pmDueAt).toISOString() : undefined,
+          lockPlanning: pmLockPlanning === "true"
+        }
+      }),
+    onSuccess: (created) => {
+      toast.success("PM task created", {
+        description: `${created.title} is now ${created.status}.`
+      });
+      setPmTitle("");
+      setPmDescription("");
+      setPmDueAt("");
+      void Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["mes-pm-tasks", selectedLine] }),
+        queryClient.invalidateQueries({ queryKey: ["mes-planner-dispatch", selectedLine] })
+      ]);
+    },
+    onError: (error) => {
+      if (isApiRequestError(error)) {
+        toast.error("Could not create PM task", { description: error.message });
+        return;
+      }
+      toast.error("Could not create PM task", { description: "Unexpected PM task creation error." });
+    }
+  });
+
+  const updatePmTaskStatusMutation = useMutation({
+    mutationFn: (payload: {
+      taskId: string;
+      status: "in_progress" | "resolved" | "cancelled";
+      lockPlanning?: boolean;
+      resolutionNote?: string;
+    }) =>
+      apiFetch<MesPmTaskUpdateResponse>(`/mes/pm-tasks/${payload.taskId}/status`, {
+        method: "PATCH",
+        body: {
+          status: payload.status,
+          lockPlanning: payload.lockPlanning,
+          resolutionNote: payload.resolutionNote
+        }
+      }),
+    onSuccess: (updated) => {
+      toast.success("PM task updated", {
+        description: `${updated.title} is now ${updated.status}.`
+      });
+      setPmResolutionDrafts((current) => ({ ...current, [updated.taskId]: "" }));
+      void Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["mes-pm-tasks", selectedLine] }),
+        queryClient.invalidateQueries({ queryKey: ["mes-planner-dispatch", selectedLine] })
+      ]);
+    },
+    onError: (error) => {
+      if (isApiRequestError(error)) {
+        toast.error("Could not update PM task", { description: error.message });
+        return;
+      }
+      toast.error("Could not update PM task", { description: "Unexpected PM task status error." });
+    }
+  });
+
   const dispatchItems = useMemo(() => dispatchQuery.data?.items ?? [], [dispatchQuery.data?.items]);
   const standards = useMemo(() => standardsQuery.data?.items ?? [], [standardsQuery.data?.items]);
   const runs = useMemo(() => runsQuery.data?.items ?? [], [runsQuery.data?.items]);
+  const maintenanceWindows = useMemo(
+    () => maintenanceQuery.data?.items ?? [],
+    [maintenanceQuery.data?.items]
+  );
+  const pmTasks = useMemo(() => pmTasksQuery.data?.items ?? [], [pmTasksQuery.data?.items]);
+  const openPmLockTasks = useMemo(
+    () => pmTasks.filter((task) => task.lockPlanning && (task.status === "open" || task.status === "in_progress")),
+    [pmTasks]
+  );
 
   const slotCount = (HORIZON_HOURS * 60) / SLOT_MINUTES;
   const slots = useMemo(
@@ -325,11 +535,21 @@ export function MesPlannerPage(): ReactElement {
         machineSet.add(run.machineId);
       }
     }
+    for (const window of maintenanceWindows) {
+      if (window.machineId) {
+        machineSet.add(window.machineId);
+      }
+    }
+    for (const task of pmTasks) {
+      if (task.machineId) {
+        machineSet.add(task.machineId);
+      }
+    }
     if (machineSet.size === 0) {
       machineSet.add("M-100");
     }
     return Array.from(machineSet).sort();
-  }, [dispatchItems, runs, standards]);
+  }, [dispatchItems, maintenanceWindows, pmTasks, runs, standards]);
 
   const backlogItems = useMemo(
     () => dispatchItems.filter((item) => item.status === "planned" && !item.scheduledStartAt),
@@ -356,12 +576,70 @@ export function MesPlannerPage(): ReactElement {
     return mapping;
   }, [dispatchItems, slotCount, timelineAnchor]);
 
+  const maintenanceSlotsByMachine = useMemo(() => {
+    const mapping = new Map<string, Set<number>>();
+    for (const machineId of machineRows) {
+      const blockedSlots = new Set<number>();
+      const relevantWindows = maintenanceWindows.filter(
+        (window) =>
+          window.status === "scheduled" && (!window.machineId || window.machineId === machineId)
+      );
+
+      if (relevantWindows.length === 0) {
+        mapping.set(machineId, blockedSlots);
+        continue;
+      }
+
+      for (let slotIndex = 0; slotIndex < slotCount; slotIndex += 1) {
+        const slotStart = timelineAnchor.add(slotIndex * SLOT_MINUTES, "minute");
+        const slotEnd = slotStart.add(SLOT_MINUTES, "minute");
+        const blocked = relevantWindows.some(
+          (window) =>
+            dayjs(window.startsAt).isBefore(slotEnd) &&
+            dayjs(window.endsAt).isAfter(slotStart)
+        );
+        if (blocked) {
+          blockedSlots.add(slotIndex);
+        }
+      }
+
+      mapping.set(machineId, blockedSlots);
+    }
+    return mapping;
+  }, [machineRows, maintenanceWindows, slotCount, timelineAnchor]);
+
+  const pmLockoutsByMachine = useMemo(() => {
+    const mapping = new Map<string, typeof openPmLockTasks>();
+    for (const machineId of machineRows) {
+      const relevantTasks = openPmLockTasks.filter(
+        (task) => !task.machineId || task.machineId === machineId
+      );
+      mapping.set(machineId, relevantTasks);
+    }
+    return mapping;
+  }, [machineRows, openPmLockTasks]);
+
   function findWorkOrder(workOrderId: string): (typeof dispatchItems)[number] | undefined {
     return dispatchItems.find((item) => item.workOrderId === workOrderId);
   }
 
   async function handleDropOnSlot(machineId: string, slotIndex: number): Promise<void> {
     if (!draggedWorkOrderId || !canPlan) {
+      return;
+    }
+
+    if (maintenanceSlotsByMachine.get(machineId)?.has(slotIndex)) {
+      toast.error("Slot blocked by maintenance window", {
+        description: "Move this work order outside reserved maintenance time."
+      });
+      return;
+    }
+
+    const lockoutTasks = pmLockoutsByMachine.get(machineId) ?? [];
+    if (lockoutTasks.length > 0) {
+      toast.error("Planning lockout is active", {
+        description: `Resolve PM task ${lockoutTasks[0].title} before scheduling this machine.`
+      });
       return;
     }
 
@@ -410,7 +688,7 @@ export function MesPlannerPage(): ReactElement {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="text-xl font-semibold text-zinc-950">MES Planner Time Grid</h1>
-          <p className="text-sm text-zinc-600">Drag planned work orders onto machine-time slots and track setup-loss around changeovers.</p>
+          <p className="text-sm text-zinc-600">Drag planned work orders onto machine-time slots, while honoring maintenance windows and PM lockouts.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Button asChild variant="secondary" size="sm">
@@ -425,7 +703,9 @@ export function MesPlannerPage(): ReactElement {
               void Promise.all([
                 dispatchQuery.refetch(),
                 standardsQuery.refetch(),
-                runsQuery.refetch()
+                runsQuery.refetch(),
+                maintenanceQuery.refetch(),
+                pmTasksQuery.refetch()
               ]);
             }}
           >
@@ -470,6 +750,9 @@ export function MesPlannerPage(): ReactElement {
           <div className="flex items-end gap-2">
             <Badge variant="outline" className="h-10 px-3 text-xs">
               {HORIZON_HOURS}h horizon · {SLOT_MINUTES}m slots
+            </Badge>
+            <Badge variant="outline" className="h-10 px-3 text-xs">
+              {dispatchQuery.data?.summary.maintenanceWindows ?? 0} maintenance · {dispatchQuery.data?.summary.pmLockouts ?? 0} PM lockouts
             </Badge>
             <Button
               type="button"
@@ -537,55 +820,336 @@ export function MesPlannerPage(): ReactElement {
                   ))}
                 </div>
 
-                {machineRows.map((machineId) => (
-                  <div
-                    key={machineId}
-                    className="grid border-b border-zinc-100"
-                    style={{ gridTemplateColumns: `180px repeat(${slotCount}, minmax(44px, 1fr))` }}
-                  >
-                    <div className="border-r border-zinc-200 bg-white p-2 text-xs font-medium text-zinc-800">
-                      {machineId}
-                    </div>
-                    {slots.map((slot, slotIndex) => {
-                      const orders = scheduledByMachineAndSlot.get(machineId)?.get(slotIndex) ?? [];
-                      return (
-                        <div
-                          key={`${machineId}-${slot.toISOString()}`}
-                          className="min-h-12 border-l border-zinc-100 p-1"
-                          onDragOver={(event) => event.preventDefault()}
-                          onDrop={(event) => {
-                            event.preventDefault();
-                            void handleDropOnSlot(machineId, slotIndex);
-                          }}
-                        >
-                          <div className="space-y-1">
-                            {orders.map((item) => (
-                              <button
-                                key={item.workOrderId}
-                                type="button"
-                                draggable
-                                onDragStart={() => setDraggedWorkOrderId(item.workOrderId)}
-                                onDragEnd={() => setDraggedWorkOrderId(null)}
-                                className="w-full rounded border border-blue-300 bg-blue-50 px-1 py-1 text-left text-[10px] text-blue-800"
-                              >
-                                <p className="truncate font-medium">{item.orderCode}</p>
-                                <p className="truncate">
-                                  {item.plannedDurationMinutes ?? "n/a"}m · P{item.priority}
-                                </p>
-                              </button>
-                            ))}
-                          </div>
+                {machineRows.map((machineId) => {
+                  const machineLockTasks = pmLockoutsByMachine.get(machineId) ?? [];
+                  const maintenanceCount = maintenanceWindows.filter(
+                    (window) =>
+                      window.status === "scheduled" &&
+                      (!window.machineId || window.machineId === machineId)
+                  ).length;
+
+                  return (
+                    <div
+                      key={machineId}
+                      className="grid border-b border-zinc-100"
+                      style={{ gridTemplateColumns: `180px repeat(${slotCount}, minmax(44px, 1fr))` }}
+                    >
+                      <div className="space-y-1 border-r border-zinc-200 bg-white p-2 text-xs font-medium text-zinc-800">
+                        <p>{machineId}</p>
+                        <div className="flex flex-wrap gap-1">
+                          {maintenanceCount > 0 ? (
+                            <Badge variant="outline" className="h-5 border-amber-300 bg-amber-50 text-[10px] text-amber-700">
+                              {maintenanceCount} maint
+                            </Badge>
+                          ) : null}
+                          {machineLockTasks.length > 0 ? (
+                            <Badge variant="outline" className="h-5 border-red-300 bg-red-50 text-[10px] text-red-700">
+                              {machineLockTasks.length} PM lock
+                            </Badge>
+                          ) : null}
                         </div>
-                      );
-                    })}
-                  </div>
-                ))}
+                      </div>
+                      {slots.map((slot, slotIndex) => {
+                        const orders = scheduledByMachineAndSlot.get(machineId)?.get(slotIndex) ?? [];
+                        const blockedByMaintenance =
+                          maintenanceSlotsByMachine.get(machineId)?.has(slotIndex) ?? false;
+                        const blockedByPm = machineLockTasks.length > 0;
+                        const cellClass = blockedByPm
+                          ? "min-h-12 border-l border-zinc-100 bg-red-50/30 p-1"
+                          : blockedByMaintenance
+                            ? "min-h-12 border-l border-zinc-100 bg-amber-50/40 p-1"
+                            : "min-h-12 border-l border-zinc-100 p-1";
+
+                        return (
+                          <div
+                            key={`${machineId}-${slot.toISOString()}`}
+                            className={cellClass}
+                            onDragOver={(event) => event.preventDefault()}
+                            onDrop={(event) => {
+                              event.preventDefault();
+                              void handleDropOnSlot(machineId, slotIndex);
+                            }}
+                          >
+                            <div className="space-y-1">
+                              {orders.map((item) => (
+                                <button
+                                  key={item.workOrderId}
+                                  type="button"
+                                  draggable
+                                  onDragStart={() => setDraggedWorkOrderId(item.workOrderId)}
+                                  onDragEnd={() => setDraggedWorkOrderId(null)}
+                                  className="w-full rounded border border-blue-300 bg-blue-50 px-1 py-1 text-left text-[10px] text-blue-800"
+                                >
+                                  <p className="truncate font-medium">{item.orderCode}</p>
+                                  <p className="truncate">
+                                    {item.plannedDurationMinutes ?? "n/a"}m · P{item.priority}
+                                  </p>
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })}
               </div>
             </div>
           </CardContent>
         </Card>
 
         <div className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <Wrench className="h-4 w-4" />
+                Maintenance Windows
+              </CardTitle>
+              <CardDescription>Reserve downtime windows that block planner drops and schedule patches.</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              <div className="grid gap-2 sm:grid-cols-2">
+                <Input
+                  value={windowTitle}
+                  onChange={(event) => setWindowTitle(event.target.value)}
+                  placeholder="Window title"
+                />
+                <Input
+                  value={windowMachineId}
+                  onChange={(event) => setWindowMachineId(event.target.value)}
+                  placeholder="Machine (optional)"
+                />
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <Input
+                  type="datetime-local"
+                  value={windowStartAt}
+                  onChange={(event) => setWindowStartAt(event.target.value)}
+                />
+                <Input
+                  type="datetime-local"
+                  value={windowEndAt}
+                  onChange={(event) => setWindowEndAt(event.target.value)}
+                />
+              </div>
+              <Input
+                value={windowReason}
+                onChange={(event) => setWindowReason(event.target.value)}
+                placeholder="Reason (optional)"
+              />
+              <Button
+                type="button"
+                className="w-full"
+                disabled={
+                  createMaintenanceWindowMutation.isPending ||
+                  !windowTitle.trim() ||
+                  !windowStartAt ||
+                  !windowEndAt
+                }
+                onClick={() => void createMaintenanceWindowMutation.mutateAsync()}
+              >
+                Reserve Maintenance Window
+              </Button>
+              <div className="space-y-2">
+                {maintenanceQuery.isFetching ? <Skeleton className="h-16 w-full" /> : null}
+                {maintenanceWindows.slice(0, 8).map((window) => (
+                  <div key={window.windowId} className="rounded border border-zinc-200 bg-zinc-50 p-2 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-medium text-zinc-800">{window.title}</p>
+                      <Badge variant="outline" className={maintenanceStatusBadgeClass(window.status)}>
+                        {window.status}
+                      </Badge>
+                    </div>
+                    <p className="mt-1 text-zinc-600">
+                      {window.machineId ?? "all machines"} · {dayjs(window.startsAt).format("MMM D HH:mm")} - {dayjs(window.endsAt).format("HH:mm")}
+                    </p>
+                    {window.reason ? <p className="mt-1 text-zinc-500">{window.reason}</p> : null}
+                    {window.status === "scheduled" ? (
+                      <div className="mt-2 grid gap-2 sm:grid-cols-[1fr_auto_auto]">
+                        <Input
+                          value={windowClosureDrafts[window.windowId] ?? ""}
+                          onChange={(event) =>
+                            setWindowClosureDrafts((current) => ({
+                              ...current,
+                              [window.windowId]: event.target.value
+                            }))
+                          }
+                          placeholder="Closure note (optional)"
+                        />
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={updateMaintenanceWindowStatusMutation.isPending}
+                          onClick={() =>
+                            void updateMaintenanceWindowStatusMutation.mutateAsync({
+                              windowId: window.windowId,
+                              status: "completed",
+                              closureNote: windowClosureDrafts[window.windowId]?.trim() || undefined
+                            })
+                          }
+                        >
+                          Complete
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={updateMaintenanceWindowStatusMutation.isPending}
+                          onClick={() =>
+                            void updateMaintenanceWindowStatusMutation.mutateAsync({
+                              windowId: window.windowId,
+                              status: "cancelled",
+                              closureNote: windowClosureDrafts[window.windowId]?.trim() || undefined
+                            })
+                          }
+                        >
+                          Cancel
+                        </Button>
+                      </div>
+                    ) : null}
+                  </div>
+                ))}
+                {maintenanceWindows.length === 0 && !maintenanceQuery.isFetching ? (
+                  <p className="text-xs text-zinc-500">No active maintenance windows for this line.</p>
+                ) : null}
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <ShieldBan className="h-4 w-4" />
+                PM Lockouts
+              </CardTitle>
+              <CardDescription>Open PM work can enforce planning lockouts until resolved.</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-2">
+              {canManage ? (
+                <>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <Input
+                      value={pmTitle}
+                      onChange={(event) => setPmTitle(event.target.value)}
+                      placeholder="PM task title"
+                    />
+                    <Input
+                      value={pmMachineId}
+                      onChange={(event) => setPmMachineId(event.target.value)}
+                      placeholder="Machine (optional)"
+                    />
+                  </div>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <Input
+                      type="datetime-local"
+                      value={pmDueAt}
+                      onChange={(event) => setPmDueAt(event.target.value)}
+                    />
+                    <Select value={pmLockPlanning} onValueChange={setPmLockPlanning}>
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="true">Planning lock enabled</SelectItem>
+                        <SelectItem value="false">Advisory only</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <Textarea
+                    value={pmDescription}
+                    onChange={(event) => setPmDescription(event.target.value)}
+                    rows={2}
+                    placeholder="PM scope/details (optional)"
+                  />
+                  <Button
+                    type="button"
+                    className="w-full"
+                    disabled={createPmTaskMutation.isPending || !pmTitle.trim()}
+                    onClick={() => void createPmTaskMutation.mutateAsync()}
+                  >
+                    Create PM Task
+                  </Button>
+                </>
+              ) : (
+                <Alert>
+                  <AlertTitle>Read-only PM view</AlertTitle>
+                  <AlertDescription>Only `mes:manage` users can create or resolve PM lockouts.</AlertDescription>
+                </Alert>
+              )}
+
+              <div className="space-y-2">
+                {pmTasksQuery.isFetching ? <Skeleton className="h-16 w-full" /> : null}
+                {pmTasks.slice(0, 8).map((task) => (
+                  <div key={task.taskId} className="rounded border border-zinc-200 bg-zinc-50 p-2 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-medium text-zinc-800">{task.title}</p>
+                      <Badge variant="outline" className={pmStatusBadgeClass(task.status)}>
+                        {task.status}
+                      </Badge>
+                    </div>
+                    <p className="mt-1 text-zinc-600">
+                      {task.machineId ?? "all machines"} · {task.lockPlanning ? "planning lock" : "advisory"}
+                    </p>
+                    {task.dueAt ? (
+                      <p className="mt-1 text-zinc-500">Due {dayjs(task.dueAt).format("MMM D, YYYY HH:mm")}</p>
+                    ) : null}
+                    {task.description ? <p className="mt-1 text-zinc-500">{task.description}</p> : null}
+                    {canManage && (task.status === "open" || task.status === "in_progress") ? (
+                      <div className="mt-2 grid gap-2 sm:grid-cols-[1fr_auto_auto]">
+                        <Input
+                          value={pmResolutionDrafts[task.taskId] ?? ""}
+                          onChange={(event) =>
+                            setPmResolutionDrafts((current) => ({
+                              ...current,
+                              [task.taskId]: event.target.value
+                            }))
+                          }
+                          placeholder="Resolution note (required to close)"
+                        />
+                        {task.status === "open" ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={updatePmTaskStatusMutation.isPending}
+                            onClick={() =>
+                              void updatePmTaskStatusMutation.mutateAsync({
+                                taskId: task.taskId,
+                                status: "in_progress",
+                                lockPlanning: task.lockPlanning
+                              })
+                            }
+                          >
+                            Start PM
+                          </Button>
+                        ) : null}
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={updatePmTaskStatusMutation.isPending}
+                          onClick={() =>
+                            void updatePmTaskStatusMutation.mutateAsync({
+                              taskId: task.taskId,
+                              status: "resolved",
+                              lockPlanning: task.lockPlanning,
+                              resolutionNote: pmResolutionDrafts[task.taskId]?.trim() || undefined
+                            })
+                          }
+                        >
+                          Resolve
+                        </Button>
+                      </div>
+                    ) : null}
+                  </div>
+                ))}
+                {pmTasks.length === 0 && !pmTasksQuery.isFetching ? (
+                  <p className="text-xs text-zinc-500">No PM tasks for this line.</p>
+                ) : null}
+              </div>
+            </CardContent>
+          </Card>
+
           <Card>
             <CardHeader>
               <CardTitle>Changeover Standards</CardTitle>
@@ -814,6 +1378,7 @@ export function MesPlannerPage(): ReactElement {
         <CardContent className="flex flex-wrap items-center gap-3 py-4 text-sm text-zinc-700">
           <Clock3 className="h-4 w-4 text-zinc-500" />
           <span>Drag order chips to resequence. Grid updates dispatch schedule and machine assignment in one action.</span>
+          <span className="text-zinc-500">Planning blocked: {dispatchQuery.data?.summary.planningBlocked ?? 0}</span>
         </CardContent>
       </Card>
     </div>

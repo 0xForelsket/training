@@ -132,6 +132,19 @@ enum ChangeoverRunStatus {
   cancelled
 }
 
+enum MaintenanceWindowStatus {
+  scheduled
+  completed
+  cancelled
+}
+
+enum PmTaskStatus {
+  open
+  in_progress
+  resolved
+  cancelled
+}
+
 enum IntegrationSyncStatus {
   queued
   processing
@@ -180,6 +193,10 @@ model User {
   changeoverStandardsCreated ChangeoverStandard[] @relation("ChangeoverStandardCreatedBy")
   changeoverRunsCreated    ChangeoverRun[]      @relation("ChangeoverRunCreatedBy")
   changeoverRunsClosed     ChangeoverRun[]      @relation("ChangeoverRunClosedBy")
+  maintenanceWindowsCreated MaintenanceWindow[] @relation("MaintenanceWindowCreatedBy")
+  maintenanceWindowsClosed MaintenanceWindow[]  @relation("MaintenanceWindowClosedBy")
+  pmTasksCreated          PmTask[]             @relation("PmTaskCreatedBy")
+  pmTasksResolved         PmTask[]             @relation("PmTaskResolvedBy")
   qualityChecks            QualityCheck[]       @relation("QualityCheckCreatedBy")
   materialLotsReceived     MaterialLot[]        @relation("MaterialLotReceivedBy")
   lotConsumptions          LotConsumption[]     @relation("LotConsumptionActor")
@@ -206,6 +223,8 @@ model Machine {
   mesExceptions   MesException[]
   changeoverStandards ChangeoverStandard[]
   changeoverRuns  ChangeoverRun[]
+  maintenanceWindows MaintenanceWindow[]
+  pmTasks         PmTask[]
   qualityChecks   QualityCheck[]
   assetCodes      AssetCode[]
 }
@@ -716,6 +735,57 @@ model ChangeoverRun {
   @@index([standardId, createdAt])
   @@index([createdByUserId, createdAt])
   @@index([closedByUserId, updatedAt])
+}
+
+model MaintenanceWindow {
+  id              String                 @id @default(cuid())
+  line            String
+  machineId       String?
+  machine         Machine?               @relation(fields: [machineId], references: [id], onDelete: SetNull)
+  title           String
+  reason          String?
+  startsAt        DateTime
+  endsAt          DateTime
+  status          MaintenanceWindowStatus @default(scheduled)
+  createdByUserId String
+  createdBy       User                   @relation("MaintenanceWindowCreatedBy", fields: [createdByUserId], references: [id])
+  closedByUserId  String?
+  closedBy        User?                  @relation("MaintenanceWindowClosedBy", fields: [closedByUserId], references: [id], onDelete: SetNull)
+  closedAt        DateTime?
+  closureNote     String?
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
+
+  @@index([line, status, startsAt])
+  @@index([machineId, status, startsAt])
+  @@index([createdByUserId, createdAt])
+  @@index([closedByUserId, closedAt])
+}
+
+model PmTask {
+  id               String      @id @default(cuid())
+  line             String
+  machineId        String?
+  machine          Machine?    @relation(fields: [machineId], references: [id], onDelete: SetNull)
+  title            String
+  description      String?
+  dueAt            DateTime?
+  status           PmTaskStatus @default(open)
+  lockPlanning     Boolean     @default(true)
+  createdByUserId  String
+  createdBy        User        @relation("PmTaskCreatedBy", fields: [createdByUserId], references: [id])
+  resolvedByUserId String?
+  resolvedBy       User?       @relation("PmTaskResolvedBy", fields: [resolvedByUserId], references: [id], onDelete: SetNull)
+  resolvedAt       DateTime?
+  resolutionNote   String?
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+
+  @@index([line, status, dueAt])
+  @@index([line, lockPlanning, status])
+  @@index([machineId, status, dueAt])
+  @@index([createdByUserId, createdAt])
+  @@index([resolvedByUserId, resolvedAt])
 }
 
 model QualityCheck {

@@ -508,6 +508,9 @@ export interface MesWorkOrderItem {
 export interface MesDispatchWorkOrderItem extends MesWorkOrderItem {
   isLate: boolean;
   conflictWorkOrderIds: string[];
+  maintenanceWindowIds: string[];
+  pmLockoutTaskIds: string[];
+  isPlanningLocked: boolean;
 }
 
 export interface MesDispatchBoardResponse {
@@ -520,6 +523,9 @@ export interface MesDispatchBoardResponse {
     latePlanned: number;
     conflicted: number;
     openExceptions: number;
+    maintenanceWindows: number;
+    pmLockouts: number;
+    planningBlocked: number;
     totalTarget: number;
     totalProduced: number;
   };
@@ -816,6 +822,74 @@ export interface MesChangeoverRunListResponse {
 
 export type MesChangeoverRunCreateResponse = MesChangeoverRunItem;
 export type MesChangeoverRunUpdateResponse = MesChangeoverRunItem;
+
+export type MesMaintenanceWindowStatus = "scheduled" | "completed" | "cancelled";
+
+export interface MesMaintenanceWindowItem {
+  windowId: string;
+  line: string;
+  machineId: string | null;
+  title: string;
+  reason: string | null;
+  startsAt: string;
+  endsAt: string;
+  status: MesMaintenanceWindowStatus;
+  closedAt: string | null;
+  closureNote: string | null;
+  createdAt: string;
+  updatedAt: string;
+  createdBy: {
+    id: string;
+    displayName: string;
+    email: string;
+  };
+  closedBy: {
+    id: string;
+    displayName: string;
+    email: string;
+  } | null;
+}
+
+export interface MesMaintenanceWindowListResponse {
+  items: MesMaintenanceWindowItem[];
+}
+
+export type MesMaintenanceWindowCreateResponse = MesMaintenanceWindowItem;
+export type MesMaintenanceWindowUpdateResponse = MesMaintenanceWindowItem;
+
+export type MesPmTaskStatus = "open" | "in_progress" | "resolved" | "cancelled";
+
+export interface MesPmTaskItem {
+  taskId: string;
+  line: string;
+  machineId: string | null;
+  title: string;
+  description: string | null;
+  dueAt: string | null;
+  status: MesPmTaskStatus;
+  lockPlanning: boolean;
+  resolvedAt: string | null;
+  resolutionNote: string | null;
+  createdAt: string;
+  updatedAt: string;
+  createdBy: {
+    id: string;
+    displayName: string;
+    email: string;
+  };
+  resolvedBy: {
+    id: string;
+    displayName: string;
+    email: string;
+  } | null;
+}
+
+export interface MesPmTaskListResponse {
+  items: MesPmTaskItem[];
+}
+
+export type MesPmTaskCreateResponse = MesPmTaskItem;
+export type MesPmTaskUpdateResponse = MesPmTaskItem;
 
 export interface MesMaterialLotItem {
   lotId: string;

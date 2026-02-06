@@ -19,6 +19,8 @@ export async function seedDatabase(): Promise<{
   await prisma.auditEvent.deleteMany();
   await prisma.eSignature.deleteMany();
   await prisma.integrationSyncJob.deleteMany();
+  await prisma.pmTask.deleteMany();
+  await prisma.maintenanceWindow.deleteMany();
   await prisma.mesException.deleteMany();
   await prisma.changeoverRun.deleteMany();
   await prisma.changeoverStandard.deleteMany();

@@ -77,6 +77,11 @@ Started post-R1 work:
   - New changeover run + setup-loss APIs: `/mes/changeover-runs*`
   - Setup loss tracking now reports expected vs actual minutes and aggregate positive loss rollups
   - E2E coverage added: `tests/e2e/r27-planner-grid.spec.ts`
+- R2.7 maintenance lockout stream implemented:
+  - New maintenance window APIs: `/mes/maintenance-windows*`
+  - New PM task lockout APIs: `/mes/pm-tasks*`
+  - Schedule create/patch now blocks against reserved maintenance windows and open PM lockout tasks
+  - Planner grid surfaces maintenance/PM lockout status and blocks drag/drop scheduling into locked slots
 
 ## R1 Status Snapshot
 
@@ -149,6 +154,11 @@ Validation status:
 - Capture `expectedMinutes` from standard work or explicit planner entry at run creation.
 - At run completion, compute `actualMinutes` and `setupLossMinutes` server-side for consistent reporting.
 - Keep run lifecycle status transitions strict (`planned -> in_progress -> completed|cancelled`) for traceability.
+
+11. Planning safety checks need both machine-time overlap and machine lock state.
+- Maintenance windows should block only when scheduled machine-time overlaps reserved intervals.
+- PM lockouts should block all scheduling for affected machine scope until status moves to `resolved`/`cancelled`.
+- Keep UI pre-checks in planner grid, but enforce lockouts server-side for all planning endpoints.
 
 ## Basic Workflows
 
@@ -254,6 +264,13 @@ R2.7 planner grid + changeover workflow:
 4. Planner creates changeover runs (`/mes/changeover-runs`) tied to a standard/work order.
 5. Operator starts/completes runs; backend computes setup loss (`actualMinutes - expectedMinutes`).
 6. Planner and supervisors review setup-loss summary rollups to identify recurring setup overruns.
+
+R2.7 maintenance lockout workflow:
+1. Planner reserves maintenance windows (`/mes/maintenance-windows`) for line/machine time blocks.
+2. Manager opens PM tasks with optional planning lock (`/mes/pm-tasks`).
+3. Any schedule create/patch overlapping reserved windows or open PM lockouts is rejected (`409`).
+4. Planner grid highlights blocked slots and machine lock states before drop.
+5. PM tasks move through `open -> in_progress -> resolved/cancelled` with required closure note.
 
 ### 4) Database Change Workflow
 

@@ -108,7 +108,34 @@ Setup loss calculation:
 - `setupLossMinutes = actualMinutes - expectedMinutes`
 - Positive values indicate a setup overrun; negative values indicate setup beat target.
 
-### 8) Integration + Reconciliation
+### 8) Maintenance Windows + PM Lockouts (R2.7 Stream 3)
+- `POST /mes/maintenance-windows` (`mes:plan`)
+- `GET /mes/maintenance-windows` (`mes:read`)
+- `PATCH /mes/maintenance-windows/:windowId/status` (`mes:plan`)
+- `POST /mes/pm-tasks` (`mes:manage`)
+- `GET /mes/pm-tasks` (`mes:read`)
+- `PATCH /mes/pm-tasks/:taskId/status` (`mes:manage`)
+
+Maintenance window statuses:
+- `scheduled`
+- `completed`
+- `cancelled`
+
+PM task statuses:
+- `open`
+- `in_progress`
+- `resolved`
+- `cancelled`
+
+Planning lockout behavior:
+- `POST /mes/work-orders` and `PATCH /mes/dispatch/work-orders/:workOrderId/schedule` block with `409` when:
+  - scheduled interval overlaps a `scheduled` maintenance window for the machine/line, or
+  - an open/in-progress PM task has `lockPlanning=true` for the machine/line.
+- Dispatch board response now includes:
+  - Summary counters: `maintenanceWindows`, `pmLockouts`, `planningBlocked`
+  - Item-level signals: `maintenanceWindowIds`, `pmLockoutTaskIds`, `isPlanningLocked`
+
+### 9) Integration + Reconciliation
 - `POST /mes/integration-sync`
 - `GET /mes/integration-sync`
 - `GET /mes/integration-sync/reconciliation`
@@ -121,4 +148,6 @@ Setup loss calculation:
 - `409 *_MISMATCH | *_OUT_OF_SCOPE | INVALID_*_TRANSITION | *_INSUFFICIENT_QUANTITY`
 - `409 INVALID_MES_EXCEPTION_STATUS_TRANSITION`
 - `409 INVALID_CHANGEOVER_RUN_STATUS_TRANSITION | INVALID_CHANGEOVER_TIMESTAMPS`
+- `409 MAINTENANCE_WINDOW_CONFLICT | PM_LOCKOUT_ACTIVE | INVALID_MAINTENANCE_WINDOW_STATUS_TRANSITION | INVALID_PM_TASK_STATUS_TRANSITION`
 - `422 VALIDATION_ERROR | MES_SIGNATURE_REQUIRED`
+- `422 INVALID_MAINTENANCE_WINDOW | PM_RESOLUTION_NOTE_REQUIRED`

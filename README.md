@@ -30,6 +30,7 @@ This repo contains:
   - Planner role with plan-only MES access (`mes:plan`) for work order create/schedule
   - R2.7 scheduling + exception hardening (priority/due/duration scheduling metadata, conflict/late signals, exception inbox lifecycle)
   - R2.7 planner changeover workflows (standard work templates + setup-loss tracking)
+  - R2.7 planner maintenance workflows (maintenance windows + PM lockouts that block scheduling)
 
 ## Prerequisites
 - Bun `>=1.3`
@@ -182,6 +183,12 @@ Frontend uses dev proxy to backend at `http://localhost:3000` by default.
 - `GET /api/v1/mes/changeover-runs`
 - `PATCH /api/v1/mes/changeover-runs/:runId/start`
 - `PATCH /api/v1/mes/changeover-runs/:runId/complete`
+- `POST /api/v1/mes/maintenance-windows`
+- `GET /api/v1/mes/maintenance-windows`
+- `PATCH /api/v1/mes/maintenance-windows/:windowId/status`
+- `POST /api/v1/mes/pm-tasks`
+- `GET /api/v1/mes/pm-tasks`
+- `PATCH /api/v1/mes/pm-tasks/:taskId/status`
 - `POST /api/v1/mes/material-lots`
 - `GET /api/v1/mes/material-lots`
 - `POST /api/v1/mes/work-orders/:workOrderId/lot-consumptions`

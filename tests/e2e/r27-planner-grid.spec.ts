@@ -15,6 +15,8 @@ test("planner grid and changeover setup-loss workspace loads", async ({ page }) 
   await expect(page).toHaveURL(/\/mes\/planner$/);
   await expect(page.getByRole("heading", { name: "MES Planner Time Grid" })).toBeVisible();
   await expect(page.getByText("Planner Grid", { exact: true })).toBeVisible();
+  await expect(page.getByText("Maintenance Windows", { exact: true })).toBeVisible();
+  await expect(page.getByText("PM Lockouts", { exact: true })).toBeVisible();
   await expect(page.getByText("Changeover Standards", { exact: true })).toBeVisible();
   await expect(page.getByText("Setup Loss Tracking", { exact: true })).toBeVisible();
   await expect(page.getByText("M-100", { exact: true }).first()).toBeVisible();

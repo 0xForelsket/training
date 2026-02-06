@@ -25,4 +25,4 @@ Note:
 ## Critical Path (Current)
 - No open R2 items. Post-R2 focus has moved to R2.5+ usability and role/workstation hardening.
 - R2.7 enterprise-forward planning/exception hardening tracker: `docs/backlog/r27_mes_enterprise_nice_to_haves.md`.
-- Completed in latest pass: R2.7-003 planner time-grid and R2.7-004 changeover standard + setup-loss tracking.
+- Completed in latest pass: R2.7-003 planner time-grid, R2.7-004 changeover standard + setup-loss tracking, and R2.7-005 maintenance windows + PM lockouts.
