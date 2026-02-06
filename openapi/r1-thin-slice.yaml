@@ -191,6 +191,38 @@ paths:
         '404':
           description: Entity not found
   /issues:
+    get:
+      summary: List issues for a machine
+      security:
+        - BearerAccessToken: []
+      parameters:
+        - name: machineId
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [open, in_progress, resolved, closed]
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+      responses:
+        '200':
+          description: Issues listed
+        '401':
+          description: Unauthorized
+        '403':
+          description: Forbidden
+        '404':
+          description: Machine not found
     post:
       summary: Create issue
       security:

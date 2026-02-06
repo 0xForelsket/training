@@ -4,6 +4,7 @@ export type Permission =
   | "scan:read"
   | "work_instruction:read"
   | "signature:create"
+  | "issue:read"
   | "issue:create"
   | "audit:read";
 

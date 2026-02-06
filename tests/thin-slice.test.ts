@@ -230,6 +230,36 @@ describe("R1 thin slice with hardened auth and scoped RBAC", () => {
     expect(memoryJobs[0].issueId).toBe(issueResponse.body.issueId);
   });
 
+  it("lists scoped issues for a machine and blocks out-of-scope users", async () => {
+    const created = await request(app)
+      .post("/api/v1/issues")
+      .set("Authorization", bearer(operatorAccessToken))
+      .send({
+        machineId: "M-100",
+        category: "quality",
+        priority: IssuePriority.medium,
+        title: "Foam detected",
+        description: "Unexpected foam during fill cycle"
+      })
+      .expect(201);
+
+    const listResponse = await request(app)
+      .get("/api/v1/issues")
+      .set("Authorization", bearer(operatorAccessToken))
+      .query({ machineId: "M-100" })
+      .expect(200);
+
+    const listed = listResponse.body.items.find((item: { issueId: string }) => item.issueId === created.body.issueId);
+    expect(listed).toBeTruthy();
+    expect(listed.reporter.email).toBe("operator1@factory.local");
+
+    await request(app)
+      .get("/api/v1/issues")
+      .set("Authorization", bearer(outsiderAccessToken))
+      .query({ machineId: "M-100" })
+      .expect(403);
+  });
+
   it("rotates refresh tokens and rejects token reuse", async () => {
     const refreshResponse = await request(app)
       .post("/api/v1/auth/refresh")

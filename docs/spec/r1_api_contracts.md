@@ -215,6 +215,37 @@
 }
 ```
 
+### GET `/api/v1/issues`
+- Purpose: list issues for a machine in scope
+- Query:
+  - `machineId` (required)
+  - `status` (optional): `open | in_progress | resolved | closed`
+  - `limit` (optional, default 50, max 200)
+- Response `200`:
+
+```json
+{
+  "items": [
+    {
+      "issueId": "iss_001",
+      "machineId": "M-100",
+      "category": "safety",
+      "priority": "high",
+      "title": "Guard loose",
+      "description": "Observed loose guard on left side",
+      "status": "open",
+      "createdAt": "2026-02-06T00:00:00.000Z",
+      "reporter": {
+        "id": "u_001",
+        "displayName": "Operator One",
+        "email": "operator1@factory.local"
+      }
+    }
+  ]
+}
+```
+- Errors: `401 UNAUTHORIZED`, `403 FORBIDDEN`, `404 MACHINE_NOT_FOUND`, `422 VALIDATION_ERROR`
+
 ## Versioning Rule
 - Contract changes must be additive in v1.
 - Breaking changes require v2 path and migration notes.

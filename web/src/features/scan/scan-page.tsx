@@ -1,11 +1,26 @@
 import { useMemo, useState, type FormEvent, type ReactElement } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import dayjs from "dayjs";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
-import { AlertCircle, CheckCircle2, LoaderCircle, QrCode, TriangleAlert } from "lucide-react";
+import {
+  AlertCircle,
+  CheckCircle2,
+  LoaderCircle,
+  QrCode,
+  RefreshCw,
+  ScanLine,
+  TriangleAlert,
+  Wrench
+} from "lucide-react";
 import { useAuth } from "@/app/auth-context";
 import { isApiRequestError } from "@/lib/api-error";
-import type { AssetType, IssueCreateResponse, ScanContextResponse } from "@/lib/api-types";
+import type {
+  AssetType,
+  IssueCreateResponse,
+  IssueListResponse,
+  ScanContextResponse
+} from "@/lib/api-types";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -20,6 +35,7 @@ import {
   SelectValue
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 
 interface ScanTarget {
@@ -28,9 +44,11 @@ interface ScanTarget {
 }
 
 type IssuePriority = "low" | "medium" | "high";
+type IssueStatusFilter = "all" | "open" | "in_progress" | "resolved" | "closed";
 
 export function ScanPage(): ReactElement {
   const { apiFetch } = useAuth();
+  const queryClient = useQueryClient();
 
   const [assetType, setAssetType] = useState<AssetType>("machine");
   const [assetId, setAssetId] = useState("M-100");
@@ -38,6 +56,9 @@ export function ScanPage(): ReactElement {
     assetType: "machine",
     assetId: "M-100"
   });
+
+  const [activeTab, setActiveTab] = useState("instructions");
+  const [issueStatusFilter, setIssueStatusFilter] = useState<IssueStatusFilter>("all");
 
   const [category, setCategory] = useState("safety");
   const [priority, setPriority] = useState<IssuePriority>("high");
@@ -48,6 +69,21 @@ export function ScanPage(): ReactElement {
     queryKey: ["scan-context", submittedTarget],
     queryFn: () => apiFetch<ScanContextResponse>(`/scan/${submittedTarget.assetType}/${submittedTarget.assetId}`),
     staleTime: 30_000
+  });
+
+  const machineId = scanQuery.data?.asset.id ?? "";
+
+  const issuesQuery = useQuery({
+    queryKey: ["machine-issues", machineId, issueStatusFilter],
+    enabled: machineId.length > 0,
+    queryFn: () => {
+      const params = new URLSearchParams({ machineId, limit: "25" });
+      if (issueStatusFilter !== "all") {
+        params.set("status", issueStatusFilter);
+      }
+
+      return apiFetch<IssueListResponse>(`/issues?${params.toString()}`);
+    }
   });
 
   const issueMutation = useMutation({
@@ -70,6 +106,8 @@ export function ScanPage(): ReactElement {
       });
       setTitle("");
       setDescription("");
+      setActiveTab("issues");
+      void queryClient.invalidateQueries({ queryKey: ["machine-issues", machineId] });
     },
     onError: (error) => {
       if (isApiRequestError(error)) {
@@ -85,8 +123,6 @@ export function ScanPage(): ReactElement {
     }
   });
 
-  const machineId = scanQuery.data?.asset.id ?? "";
-
   const scanErrorMessage = useMemo(() => {
     if (!scanQuery.error) {
       return null;
@@ -98,6 +134,18 @@ export function ScanPage(): ReactElement {
 
     return "Unexpected error while resolving scan context.";
   }, [scanQuery.error]);
+
+  const issuesErrorMessage = useMemo(() => {
+    if (!issuesQuery.error) {
+      return null;
+    }
+
+    if (isApiRequestError(issuesQuery.error)) {
+      return `${issuesQuery.error.code}: ${issuesQuery.error.message}`;
+    }
+
+    return "Unexpected error while loading issues.";
+  }, [issuesQuery.error]);
 
   function handleScanSubmit(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
@@ -142,10 +190,12 @@ export function ScanPage(): ReactElement {
           <Card className="ui-surface-strong">
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-zinc-950">
-                <QrCode className="h-5 w-5" />
-                Scan Context
+                <ScanLine className="h-5 w-5" />
+                Scan Asset
               </CardTitle>
-              <CardDescription>Resolve machine context in under 2 seconds for operator workflows.</CardDescription>
+              <CardDescription>
+                Camera scanning is not enabled yet in this build. Use manual asset lookup below.
+              </CardDescription>
             </CardHeader>
             <CardContent>
               <form className="grid gap-3 md:grid-cols-[180px_1fr_auto]" onSubmit={handleScanSubmit}>
@@ -163,7 +213,7 @@ export function ScanPage(): ReactElement {
                   </Select>
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="asset-id">Asset ID</Label>
+                  <Label htmlFor="asset-id">Manual Asset Lookup</Label>
                   <Input
                     id="asset-id"
                     value={assetId}
@@ -173,7 +223,8 @@ export function ScanPage(): ReactElement {
                   />
                 </div>
                 <div className="self-end">
-                  <Button type="submit" className="w-full md:w-auto">
+                  <Button type="submit" className="w-full gap-2 md:w-auto">
+                    <QrCode className="h-4 w-4" />
                     Resolve
                   </Button>
                 </div>
@@ -211,50 +262,150 @@ export function ScanPage(): ReactElement {
                   <Badge className="rounded-full px-3 py-1 font-mono text-xs">{scanQuery.data.asset.id}</Badge>
                 </div>
               </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="flex flex-wrap gap-2">
-                  {scanQuery.data.quickActions.map((quickAction) => (
-                    <Badge key={quickAction} variant="secondary" className="rounded-full border border-zinc-300 bg-zinc-100 px-3 py-1 text-xs text-zinc-700">
-                      {quickAction}
-                    </Badge>
-                  ))}
-                </div>
+              <CardContent>
+                <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
+                  <TabsList className="grid h-auto w-full grid-cols-3 rounded-xl border border-zinc-900/10 bg-zinc-100 p-1">
+                    <TabsTrigger value="instructions" className="py-2 text-xs md:text-sm">Instructions</TabsTrigger>
+                    <TabsTrigger value="issues" className="py-2 text-xs md:text-sm">Issues</TabsTrigger>
+                    <TabsTrigger value="forms" className="py-2 text-xs md:text-sm">Forms</TabsTrigger>
+                  </TabsList>
 
-                <Separator />
+                  <TabsContent value="instructions" className="space-y-4">
+                    <div className="flex flex-wrap gap-2">
+                      {scanQuery.data.quickActions.map((quickAction) => (
+                        <Badge
+                          key={quickAction}
+                          variant="secondary"
+                          className="rounded-full border border-zinc-300 bg-zinc-100 px-3 py-1 text-xs text-zinc-700"
+                        >
+                          {quickAction}
+                        </Badge>
+                      ))}
+                    </div>
 
-                {scanQuery.data.instructions.length === 0 ? (
-                  <Alert className="border-amber-300 bg-amber-50 text-amber-900">
-                    <AlertCircle />
-                    <AlertTitle>No active instruction</AlertTitle>
-                    <AlertDescription>Report an issue directly from this context.</AlertDescription>
-                  </Alert>
-                ) : (
-                  <div className="space-y-3">
-                    {scanQuery.data.instructions.map((instruction) => (
-                      <div
-                        key={instruction.instructionId}
-                        className="rounded-2xl border border-zinc-900/12 bg-zinc-50/90 p-4"
+                    <Separator />
+
+                    {scanQuery.data.instructions.length === 0 ? (
+                      <Alert className="border-amber-300 bg-amber-50 text-amber-900">
+                        <AlertCircle />
+                        <AlertTitle>No active instruction</AlertTitle>
+                        <AlertDescription>Report an issue directly from this context.</AlertDescription>
+                      </Alert>
+                    ) : (
+                      <div className="space-y-3">
+                        {scanQuery.data.instructions.map((instruction) => (
+                          <div
+                            key={instruction.instructionId}
+                            className="rounded-2xl border border-zinc-900/12 bg-zinc-50/90 p-4"
+                          >
+                            <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+                              <div>
+                                <p className="text-base font-semibold text-zinc-900">{instruction.title}</p>
+                                <p className="text-xs text-zinc-600">
+                                  Version {instruction.version} · Status {instruction.status}
+                                </p>
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <Button asChild variant="outline" size="sm">
+                                  <Link to={`/audit?entityType=work_instruction&entityId=${instruction.instructionId}`}>Audit</Link>
+                                </Button>
+                                <Button asChild size="sm">
+                                  <Link to={`/instructions/${instruction.instructionId}`}>Open Instruction</Link>
+                                </Button>
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </TabsContent>
+
+                  <TabsContent value="issues" className="space-y-4">
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="flex items-center gap-2">
+                        <Label htmlFor="issue-status-filter" className="text-xs text-zinc-600">
+                          Status
+                        </Label>
+                        <Select value={issueStatusFilter} onValueChange={(value) => setIssueStatusFilter(value as IssueStatusFilter)}>
+                          <SelectTrigger id="issue-status-filter" className="w-[170px] bg-white">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="all">all</SelectItem>
+                            <SelectItem value="open">open</SelectItem>
+                            <SelectItem value="in_progress">in_progress</SelectItem>
+                            <SelectItem value="resolved">resolved</SelectItem>
+                            <SelectItem value="closed">closed</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="gap-2"
+                        onClick={() => void issuesQuery.refetch()}
                       >
-                        <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-                          <div>
-                            <p className="text-base font-semibold text-zinc-900">{instruction.title}</p>
-                            <p className="text-xs text-zinc-600">
-                              Version {instruction.version} · Status {instruction.status}
+                        <RefreshCw className="h-4 w-4" />
+                        Refresh
+                      </Button>
+                    </div>
+
+                    {issuesQuery.isFetching ? (
+                      <div className="flex items-center gap-2 rounded-xl border border-zinc-900/12 bg-zinc-50 px-3 py-4 text-sm text-zinc-600">
+                        <LoaderCircle className="h-4 w-4 animate-spin" />
+                        Loading issues...
+                      </div>
+                    ) : null}
+
+                    {issuesErrorMessage ? (
+                      <Alert variant="destructive" className="border-red-300 bg-red-50 text-red-900">
+                        <TriangleAlert />
+                        <AlertTitle>Issue list failed</AlertTitle>
+                        <AlertDescription>{issuesErrorMessage}</AlertDescription>
+                      </Alert>
+                    ) : null}
+
+                    {issuesQuery.data?.items.length ? (
+                      <div className="space-y-3">
+                        {issuesQuery.data.items.map((issue) => (
+                          <div key={issue.issueId} className="rounded-2xl border border-zinc-900/12 bg-zinc-50/90 p-4">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <p className="text-sm font-semibold text-zinc-900">{issue.title}</p>
+                              <div className="flex items-center gap-2">
+                                <Badge variant="outline" className="rounded-full font-mono text-[10px]">
+                                  {issue.status}
+                                </Badge>
+                                <Badge className="rounded-full font-mono text-[10px]">{issue.priority}</Badge>
+                              </div>
+                            </div>
+                            <p className="mt-2 text-xs text-zinc-700">{issue.description}</p>
+                            <p className="mt-3 text-[11px] text-zinc-500">
+                              {dayjs(issue.createdAt).format("YYYY-MM-DD HH:mm:ss")} · {issue.category} · {issue.reporter.displayName}
                             </p>
                           </div>
-                          <div className="flex items-center gap-2">
-                            <Button asChild variant="outline" size="sm">
-                              <Link to={`/audit?entityType=work_instruction&entityId=${instruction.instructionId}`}>Audit</Link>
-                            </Button>
-                            <Button asChild size="sm">
-                              <Link to={`/instructions/${instruction.instructionId}`}>Open Instruction</Link>
-                            </Button>
-                          </div>
-                        </div>
+                        ))}
                       </div>
-                    ))}
-                  </div>
-                )}
+                    ) : (
+                      <div className="rounded-xl border border-dashed border-zinc-900/18 bg-zinc-50 px-4 py-6 text-sm text-zinc-600">
+                        No issues found for this machine and filter.
+                      </div>
+                    )}
+                  </TabsContent>
+
+                  <TabsContent value="forms" className="space-y-3">
+                    <div className="rounded-2xl border border-dashed border-zinc-900/18 bg-zinc-50 p-5">
+                      <p className="text-sm font-semibold text-zinc-900">Forms workflow not enabled in this R1 slice</p>
+                      <p className="mt-2 text-sm text-zinc-600">
+                        Planned next: checklist/form execution panel with signed step manifests and offline queue behavior.
+                      </p>
+                      <div className="mt-3 inline-flex items-center gap-2 rounded-full border border-zinc-300 bg-white px-3 py-1 text-xs text-zinc-600">
+                        <Wrench className="h-3.5 w-3.5" />
+                        Placeholder
+                      </div>
+                    </div>
+                  </TabsContent>
+                </Tabs>
               </CardContent>
             </Card>
           ) : null}

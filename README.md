@@ -112,6 +112,7 @@ Frontend uses dev proxy to backend at `http://localhost:3000` by default.
 - `GET /api/v1/work-instructions/:instructionId`
 - `POST /api/v1/work-instructions/:instructionId/signatures`
 - `GET /api/v1/audit-events`
+- `GET /api/v1/issues`
 - `POST /api/v1/issues`
 
 ## Seed Data

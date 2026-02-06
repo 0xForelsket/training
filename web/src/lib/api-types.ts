@@ -88,6 +88,26 @@ export interface IssueCreateResponse {
   notificationDriver?: "redis" | "memory";
 }
 
+export interface IssueListItem {
+  issueId: string;
+  machineId: string;
+  category: string;
+  priority: "low" | "medium" | "high" | "critical";
+  title: string;
+  description: string;
+  status: "open" | "in_progress" | "resolved" | "closed";
+  createdAt: string;
+  reporter: {
+    id: string;
+    displayName: string;
+    email: string;
+  };
+}
+
+export interface IssueListResponse {
+  items: IssueListItem[];
+}
+
 export interface AuditEventItem {
   id: string;
   entityType: string;

@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { IssuePriority } from "@prisma/client";
+import { IssuePriority, IssueStatus } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "../lib/prisma.js";
 import { AppError } from "../lib/errors.js";
@@ -16,7 +16,60 @@ const issueBodySchema = z.object({
   description: z.string().min(1)
 });
 
+const issueListQuerySchema = z.object({
+  machineId: z.string().min(1),
+  status: z.nativeEnum(IssueStatus).optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50)
+});
+
 export const issueRouter = Router();
+
+issueRouter.get("/issues", requirePermission("issue:read"), async (req, res, next) => {
+  try {
+    const query = issueListQuerySchema.parse(req.query);
+    const machine = await prisma.machine.findUnique({ where: { id: query.machineId } });
+
+    if (!machine) {
+      throw new AppError(404, "MACHINE_NOT_FOUND", `Machine ${query.machineId} not found`);
+    }
+
+    assertLineScope(req, machine.line);
+
+    const items = await prisma.issue.findMany({
+      where: {
+        machineId: query.machineId,
+        status: query.status
+      },
+      orderBy: { createdAt: "desc" },
+      take: query.limit,
+      include: {
+        reporter: {
+          select: {
+            id: true,
+            displayName: true,
+            email: true
+          }
+        }
+      }
+    });
+
+    res.status(200).json({
+      items: items.map((item) => ({
+        issueId: item.id,
+        machineId: item.machineId,
+        category: item.category,
+        priority: item.priority,
+        title: item.title,
+        description: item.description,
+        status: item.status,
+        createdAt: item.createdAt,
+        reporter: item.reporter
+      }))
+    });
+  } catch (error) {
+    next(error);
+  }
+});
 
 issueRouter.post("/issues", requirePermission("issue:create"), async (req, res, next) => {
   try {
