@@ -19,6 +19,7 @@ const formSubmissionParamsSchema = z.object({
 
 const formSubmissionBodySchema = z.object({
   machineId: z.string().min(1),
+  operationId: z.string().uuid().optional(),
   values: z
     .array(
       z.object({
@@ -166,6 +167,25 @@ formsRouter.post("/forms/:templateId/submissions", requirePermission("form:creat
     const params = formSubmissionParamsSchema.parse(req.params);
     const body = formSubmissionBodySchema.parse(req.body);
 
+    if (body.operationId) {
+      const replayed = await prisma.formSubmission.findUnique({
+        where: { operationId: body.operationId }
+      });
+
+      if (replayed) {
+        res.status(200).json({
+          submissionId: replayed.id,
+          templateId: replayed.templateId,
+          machineId: replayed.machineId,
+          status: replayed.status,
+          createdAt: replayed.createdAt,
+          valuesStored: 0,
+          operationReplayed: true
+        });
+        return;
+      }
+    }
+
     const template = await prisma.formTemplate.findUnique({
       where: { id: params.templateId },
       include: {
@@ -223,6 +243,7 @@ formsRouter.post("/forms/:templateId/submissions", requirePermission("form:creat
           templateId: template.id,
           machineId: template.machineId,
           submittedByUserId: auth.user.id,
+          operationId: body.operationId,
           status: "submitted"
         }
       });
@@ -258,7 +279,8 @@ formsRouter.post("/forms/:templateId/submissions", requirePermission("form:creat
       machineId: submission.machineId,
       status: submission.status,
       createdAt: submission.createdAt,
-      valuesStored: valuesToStore.length
+      valuesStored: valuesToStore.length,
+      operationReplayed: false
     });
   } catch (error) {
     next(error);

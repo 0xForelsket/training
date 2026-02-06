@@ -106,6 +106,26 @@ paths:
           description: Forbidden
         '404':
           description: Asset not found
+  /scan/code/{codeValue}:
+    get:
+      summary: Resolve scan context from QR or asset code
+      security:
+        - BearerAccessToken: []
+      parameters:
+        - name: codeValue
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Scan context
+        '401':
+          description: Unauthorized
+        '403':
+          description: Forbidden
+        '404':
+          description: Asset code not found
   /forms:
     get:
       summary: List checklist templates for a machine
@@ -160,6 +180,9 @@ paths:
               properties:
                 machineId:
                   type: string
+                operationId:
+                  type: string
+                  format: uuid
                 values:
                   type: array
                   minItems: 1
@@ -394,7 +417,12 @@ paths:
                   type: string
                 description:
                   type: string
+                operationId:
+                  type: string
+                  format: uuid
       responses:
+        '200':
+          description: Existing issue replayed from operation id
         '201':
           description: Issue created
           content:
@@ -421,3 +449,90 @@ paths:
           description: Unauthorized
         '403':
           description: Forbidden
+  /issues/{issueId}/assign:
+    patch:
+      summary: Assign issue to scoped user
+      security:
+        - BearerAccessToken: []
+      parameters:
+        - name: issueId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [assigneeUserId]
+              properties:
+                assigneeUserId:
+                  type: string
+      responses:
+        '200':
+          description: Issue assignment updated
+        '401':
+          description: Unauthorized
+        '403':
+          description: Forbidden
+        '404':
+          description: Issue or assignee not found
+        '409':
+          description: Assignee out of scope
+  /issues/{issueId}/status:
+    patch:
+      summary: Update issue status
+      security:
+        - BearerAccessToken: []
+      parameters:
+        - name: issueId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status:
+                  type: string
+                  enum: [open, in_progress, resolved, closed]
+                note:
+                  type: string
+      responses:
+        '200':
+          description: Issue status updated
+        '401':
+          description: Unauthorized
+        '403':
+          description: Forbidden
+        '404':
+          description: Issue not found
+        '409':
+          description: Invalid status transition
+  /issues/{issueId}/history:
+    get:
+      summary: Retrieve issue assignment and status timeline
+      security:
+        - BearerAccessToken: []
+      parameters:
+        - name: issueId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Issue history
+        '401':
+          description: Unauthorized
+        '403':
+          description: Forbidden
+        '404':
+          description: Issue not found

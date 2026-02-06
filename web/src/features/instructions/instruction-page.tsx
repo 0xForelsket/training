@@ -39,6 +39,30 @@ function formatInstructionContent(content: unknown): string {
 
 type SignatureMethod = "pin" | "password";
 
+function getInstructionCacheKey(instructionId: string): string {
+  return `cwp.instructionCache.v1.${instructionId}`;
+}
+
+function readCachedInstruction(instructionId: string): WorkInstructionResponse | null {
+  try {
+    const raw = window.localStorage.getItem(getInstructionCacheKey(instructionId));
+    if (!raw) {
+      return null;
+    }
+    return JSON.parse(raw) as WorkInstructionResponse;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedInstruction(instructionId: string, instruction: WorkInstructionResponse): void {
+  try {
+    window.localStorage.setItem(getInstructionCacheKey(instructionId), JSON.stringify(instruction));
+  } catch {
+    // Ignore cache write failures.
+  }
+}
+
 export function InstructionPage(): ReactElement {
   const { instructionId } = useParams<{ instructionId: string }>();
   const { apiFetch, deviceId } = useAuth();
@@ -52,7 +76,14 @@ export function InstructionPage(): ReactElement {
   const instructionQuery = useQuery({
     queryKey: ["instruction", instructionId],
     enabled: Boolean(instructionId),
-    queryFn: () => apiFetch<WorkInstructionResponse>(`/work-instructions/${instructionId ?? ""}`)
+    queryFn: async () => {
+      const data = await apiFetch<WorkInstructionResponse>(`/work-instructions/${instructionId ?? ""}`);
+      if (instructionId) {
+        writeCachedInstruction(instructionId, data);
+      }
+      return data;
+    },
+    initialData: instructionId ? readCachedInstruction(instructionId) ?? undefined : undefined
   });
 
   const signMutation = useMutation({

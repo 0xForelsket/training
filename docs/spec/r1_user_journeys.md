@@ -16,7 +16,7 @@ This document defines exact R1 journeys for pilot go-live (one line, 20-50 users
 ### Main Flow
 1. Operator taps `Scan`.
 2. Operator scans QR code on machine/workstation.
-3. System resolves `/scan/{asset_type}/{asset_id}` and loads contextual page.
+3. System resolves `/scan/code/{code_value}` (or `/scan/{asset_type}/{asset_id}` for deep links) and loads contextual page.
 4. System displays current published instruction for the asset.
 5. Operator opens instruction details.
 
@@ -89,6 +89,27 @@ This document defines exact R1 journeys for pilot go-live (one line, 20-50 users
 - SLA timer starts at creation timestamp.
 - Notification dispatch is queued and traceable.
 
+## Journey 6: Supervisor assigns and resolves issue
+
+### Actor
+- Supervisor
+
+### Preconditions
+- Supervisor authenticated with line scope access
+- At least one open issue exists
+
+### Main Flow
+1. Supervisor opens issue list from scan context.
+2. Supervisor assigns issue to scoped user.
+3. Supervisor updates status (`in_progress` then `resolved`/`closed`).
+4. System records assignment event, status history, and audit events.
+
+### Acceptance Criteria
+- Assignment fails for users outside line scope.
+- Invalid status transitions are rejected with explicit error.
+- Issue list shows assignee, resolution metadata, and latest status.
+- Issue history endpoint returns assignment + status timeline.
+
 ## Journey 5: Operator or supervisor posts factory feed update
 
 ### Actor
@@ -112,6 +133,7 @@ This document defines exact R1 journeys for pilot go-live (one line, 20-50 users
 
 ## Non-Functional Criteria for R1 Journeys
 - Offline queue enabled for issue creation and form submission.
+- Offline replay is idempotent via `operationId` on queued writes.
 - 99% queued operations sync within 15 minutes of reconnect.
 - 0 acknowledged operations lost.
 - P95 API latency <= 400 ms for core read APIs in pilot conditions.

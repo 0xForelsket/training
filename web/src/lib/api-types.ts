@@ -51,6 +51,7 @@ export interface ScanContextResponse {
     name: string;
     line: string;
   };
+  codeValue?: string;
   instructions: InstructionSummary[];
   quickActions: string[];
 }
@@ -98,6 +99,7 @@ export interface FormSubmissionResponse {
   status: string;
   createdAt: string;
   valuesStored: number;
+  operationReplayed?: boolean;
 }
 
 export interface WorkInstructionResponse {
@@ -131,6 +133,13 @@ export interface IssueCreateResponse {
   notificationQueued: boolean;
   notificationJobId?: string;
   notificationDriver?: "redis" | "memory";
+  operationReplayed?: boolean;
+}
+
+export interface IssueActor {
+  id: string;
+  displayName: string;
+  email: string;
 }
 
 export interface IssueListItem {
@@ -142,16 +151,18 @@ export interface IssueListItem {
   description: string;
   status: "open" | "in_progress" | "resolved" | "closed";
   createdAt: string;
-  reporter: {
-    id: string;
-    displayName: string;
-    email: string;
-  };
+  updatedAt: string;
+  resolvedAt: string | null;
+  reporter: IssueActor;
+  assignee: IssueActor | null;
+  resolvedBy: IssueActor | null;
 }
 
 export interface IssueListResponse {
   items: IssueListItem[];
 }
+
+export type IssueUpdateResponse = IssueListItem;
 
 export interface AuditEventItem {
   id: string;

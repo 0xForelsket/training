@@ -6,6 +6,7 @@ export type Permission =
   | "signature:create"
   | "issue:read"
   | "issue:create"
+  | "issue:update"
   | "form:read"
   | "form:create"
   | "feed:read"

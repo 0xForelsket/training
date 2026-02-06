@@ -25,3 +25,5 @@ This folder contains operational templates for Part 11 validation evidence.
 - `evidence/R1_OQ_execution_2026-02-06.md`
 - `evidence/R1_PQ_execution_2026-02-06.md`
 - `evidence/R1_Validation_Summary_2026-02-06.md`
+- `evidence/R1_FE_E2E_execution_2026-02-06.md`
+- `evidence/R1_fe_e2e_run_2026-02-06.log`

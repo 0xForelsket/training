@@ -72,23 +72,28 @@ enum FeedPostType {
 }
 
 model User {
-  id                      String           @id @default(cuid())
-  email                   String           @unique
-  displayName             String
-  role                    String
-  authSecret              String
-  loginFailedAttempts     Int              @default(0)
-  loginLockedUntil        DateTime?
-  signatureFailedAttempts Int              @default(0)
-  signatureLockedUntil    DateTime?
-  createdAt               DateTime         @default(now())
-  signatures              ESignature[]
-  auditEvents             AuditEvent[]     @relation("AuditActor")
-  reportedIssues          Issue[]          @relation("IssueReporter")
-  formSubmissions         FormSubmission[] @relation("FormSubmittedBy")
-  feedPosts               FeedPost[]       @relation("FeedAuthor")
-  scopes                  UserScope[]
-  sessions                AuthSession[]
+  id                       String               @id @default(cuid())
+  email                    String               @unique
+  displayName              String
+  role                     String
+  authSecret               String
+  loginFailedAttempts      Int                  @default(0)
+  loginLockedUntil         DateTime?
+  signatureFailedAttempts  Int                  @default(0)
+  signatureLockedUntil     DateTime?
+  createdAt                DateTime             @default(now())
+  signatures               ESignature[]
+  auditEvents              AuditEvent[]         @relation("AuditActor")
+  reportedIssues           Issue[]              @relation("IssueReporter")
+  assignedIssues           Issue[]              @relation("IssueAssignee")
+  resolvedIssues           Issue[]              @relation("IssueResolver")
+  issueAssignmentsMade     IssueAssignment[]    @relation("IssueAssignedBy")
+  issueAssignmentsReceived IssueAssignment[]    @relation("IssueAssignedTo")
+  issueStatusChanges       IssueStatusHistory[] @relation("IssueStatusChangedBy")
+  formSubmissions          FormSubmission[]     @relation("FormSubmittedBy")
+  feedPosts                FeedPost[]           @relation("FeedAuthor")
+  scopes                   UserScope[]
+  sessions                 AuthSession[]
 }
 
 model Machine {
@@ -178,20 +183,61 @@ model AuditEvent {
 }
 
 model Issue {
-  id             String        @id @default(cuid())
-  reporterUserId String
-  reporter       User          @relation("IssueReporter", fields: [reporterUserId], references: [id])
-  machineId      String
-  machine        Machine       @relation(fields: [machineId], references: [id])
-  category       String
-  priority       IssuePriority
-  title          String
-  description    String
-  status         IssueStatus   @default(open)
-  createdAt      DateTime      @default(now())
+  id               String               @id @default(cuid())
+  reporterUserId   String
+  reporter         User                 @relation("IssueReporter", fields: [reporterUserId], references: [id])
+  assignedToUserId String?
+  assignedTo       User?                @relation("IssueAssignee", fields: [assignedToUserId], references: [id])
+  resolvedByUserId String?
+  resolvedBy       User?                @relation("IssueResolver", fields: [resolvedByUserId], references: [id])
+  machineId        String
+  machine          Machine              @relation(fields: [machineId], references: [id])
+  category         String
+  priority         IssuePriority
+  title            String
+  description      String
+  status           IssueStatus          @default(open)
+  resolvedAt       DateTime?
+  operationId      String?              @unique
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+  assignments      IssueAssignment[]
+  statusHistory    IssueStatusHistory[]
 
   @@index([machineId, status])
   @@index([reporterUserId])
+  @@index([assignedToUserId])
+  @@index([resolvedByUserId])
+}
+
+model IssueAssignment {
+  id               String   @id @default(cuid())
+  issueId          String
+  issue            Issue    @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  assignedToUserId String
+  assignedTo       User     @relation("IssueAssignedTo", fields: [assignedToUserId], references: [id])
+  assignedByUserId String
+  assignedBy       User     @relation("IssueAssignedBy", fields: [assignedByUserId], references: [id])
+  createdAt        DateTime @default(now())
+
+  @@index([issueId, createdAt])
+  @@index([assignedToUserId])
+  @@index([assignedByUserId])
+}
+
+model IssueStatusHistory {
+  id              String       @id @default(cuid())
+  issueId         String
+  issue           Issue        @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  fromStatus      IssueStatus?
+  toStatus        IssueStatus
+  changedByUserId String
+  changedBy       User         @relation("IssueStatusChangedBy", fields: [changedByUserId], references: [id])
+  note            String?
+  createdAt       DateTime     @default(now())
+
+  @@index([issueId, createdAt])
+  @@index([changedByUserId])
 }
 
 model FormTemplate {
@@ -235,6 +281,7 @@ model FormSubmission {
   submittedByUserId String
   submittedBy       User                  @relation("FormSubmittedBy", fields: [submittedByUserId], references: [id])
   status            String                @default("submitted")
+  operationId       String?               @unique
   createdAt         DateTime              @default(now())
   values            FormSubmissionValue[]
 

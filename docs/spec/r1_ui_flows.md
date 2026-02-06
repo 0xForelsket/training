@@ -4,13 +4,15 @@
 - Header: user identity and line context
 - Primary action: `Scan Asset`
 - Secondary action: `Manual Asset Lookup`
-- Error state: camera unavailable with fallback instructions
+- Camera controls: `Start Camera Scan`, `Stop Camera`
+- Offline status banner: queue depth + `Sync Now`
 
 ## Screen 2: Scan Context
 - Top: asset badge (`Machine M-100`, line, workstation)
 - Tabs: `Instructions`, `Issues`, `Forms`
 - Instruction card fields: title, version, last approved timestamp
 - Quick actions: `Report Issue`, `Start Checklist`, `View Audit`
+- Issue card controls (supervisor+): `Assign to Me`, status selector, `Update`
 
 ## Screen 3: Instruction Detail
 - Content area: versioned instruction content with step sections

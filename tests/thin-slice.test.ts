@@ -33,6 +33,9 @@ async function login(email: string, secret: string): Promise<LoginResponse> {
 describe("R1 thin slice with hardened auth and scoped RBAC", () => {
   let instructionId = "";
   let formTemplateId = "";
+  let operatorUserId = "";
+  let supervisorUserId = "";
+  let outsiderUserId = "";
   let operatorAccessToken = "";
   let operatorRefreshToken = "";
   let supervisorAccessToken = "";
@@ -42,6 +45,9 @@ describe("R1 thin slice with hardened auth and scoped RBAC", () => {
     const seed = await seedDatabase();
     instructionId = seed.instructionId;
     formTemplateId = seed.formTemplateId;
+    operatorUserId = seed.operatorId;
+    supervisorUserId = seed.supervisorId;
+    outsiderUserId = seed.outsiderId;
 
     await resetRateLimitStores();
     clearInMemoryNotificationJobs();
@@ -117,6 +123,21 @@ describe("R1 thin slice with hardened auth and scoped RBAC", () => {
 
     expect(response.body.asset.id).toBe("M-100");
     expect(response.body.instructions.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("resolves scan context from QR/asset code for in-scope user", async () => {
+    const response = await request(app)
+      .get("/api/v1/scan/code/QR-M-100")
+      .set("Authorization", bearer(operatorAccessToken))
+      .expect(200);
+
+    expect(response.body.asset.id).toBe("M-100");
+    expect(response.body.codeValue).toBe("QR-M-100");
+
+    await request(app)
+      .get("/api/v1/scan/code/QR-M-100")
+      .set("Authorization", bearer(outsiderAccessToken))
+      .expect(403);
   });
 
   it("blocks out-of-scope user from line-restricted asset", async () => {
@@ -212,6 +233,7 @@ describe("R1 thin slice with hardened auth and scoped RBAC", () => {
     expect(issueResponse.body.status).toBe("open");
     expect(issueResponse.body.notificationQueued).toBe(true);
     expect(issueResponse.body.notificationDriver).toBe("memory");
+    expect(issueResponse.body.operationReplayed).toBe(false);
 
     const auditResponse = await request(app)
       .get("/api/v1/audit-events")
@@ -254,6 +276,8 @@ describe("R1 thin slice with hardened auth and scoped RBAC", () => {
     const listed = listResponse.body.items.find((item: { issueId: string }) => item.issueId === created.body.issueId);
     expect(listed).toBeTruthy();
     expect(listed.reporter.email).toBe("operator1@factory.local");
+    expect(listed.assignee).toBeNull();
+    expect(listed.resolvedBy).toBeNull();
 
     await request(app)
       .get("/api/v1/issues")
@@ -297,6 +321,7 @@ describe("R1 thin slice with hardened auth and scoped RBAC", () => {
 
     expect(submission.body.status).toBe("submitted");
     expect(submission.body.valuesStored).toBe(4);
+    expect(submission.body.operationReplayed).toBe(false);
 
     const auditResponse = await request(app)
       .get("/api/v1/audit-events")
@@ -318,6 +343,135 @@ describe("R1 thin slice with hardened auth and scoped RBAC", () => {
           { key: "startup_mode", value: "dry_run" }
         ]
       })
+      .expect(403);
+  });
+
+  it("replays idempotent issue create and form submission operations", async () => {
+    const issueOperationId = "497a77ba-061b-4fdc-bf13-09d04775f100";
+    const issueCreate = await request(app)
+      .post("/api/v1/issues")
+      .set("Authorization", bearer(operatorAccessToken))
+      .send({
+        machineId: "M-100",
+        category: "quality",
+        priority: IssuePriority.medium,
+        title: "Idempotent issue",
+        description: "First attempt should create record.",
+        operationId: issueOperationId
+      })
+      .expect(201);
+
+    expect(issueCreate.body.operationReplayed).toBe(false);
+
+    const issueReplay = await request(app)
+      .post("/api/v1/issues")
+      .set("Authorization", bearer(operatorAccessToken))
+      .send({
+        machineId: "M-100",
+        category: "quality",
+        priority: IssuePriority.medium,
+        title: "Idempotent issue",
+        description: "Replay should not duplicate.",
+        operationId: issueOperationId
+      })
+      .expect(200);
+
+    expect(issueReplay.body.operationReplayed).toBe(true);
+    expect(issueReplay.body.issueId).toBe(issueCreate.body.issueId);
+
+    const formOperationId = "71f11b26-a2cf-4ad1-b8ca-71fd163d1000";
+    const formCreate = await request(app)
+      .post(`/api/v1/forms/${formTemplateId}/submissions`)
+      .set("Authorization", bearer(operatorAccessToken))
+      .send({
+        machineId: "M-100",
+        operationId: formOperationId,
+        values: [
+          { key: "guard_secured", value: true },
+          { key: "pressure_psi", value: 81.5 },
+          { key: "startup_mode", value: "dry_run" }
+        ]
+      })
+      .expect(201);
+
+    expect(formCreate.body.operationReplayed).toBe(false);
+
+    const formReplay = await request(app)
+      .post(`/api/v1/forms/${formTemplateId}/submissions`)
+      .set("Authorization", bearer(operatorAccessToken))
+      .send({
+        machineId: "M-100",
+        operationId: formOperationId,
+        values: [
+          { key: "guard_secured", value: true },
+          { key: "pressure_psi", value: 81.5 },
+          { key: "startup_mode", value: "dry_run" }
+        ]
+      })
+      .expect(200);
+
+    expect(formReplay.body.operationReplayed).toBe(true);
+    expect(formReplay.body.submissionId).toBe(formCreate.body.submissionId);
+  });
+
+  it("assigns and resolves issues with scoped supervisor controls", async () => {
+    const created = await request(app)
+      .post("/api/v1/issues")
+      .set("Authorization", bearer(operatorAccessToken))
+      .send({
+        machineId: "M-100",
+        category: "maintenance",
+        priority: IssuePriority.high,
+        title: "Needs assignment",
+        description: "Supervisor should assign and resolve."
+      })
+      .expect(201);
+
+    const assignToOperator = await request(app)
+      .patch(`/api/v1/issues/${created.body.issueId}/assign`)
+      .set("Authorization", bearer(supervisorAccessToken))
+      .send({ assigneeUserId: operatorUserId })
+      .expect(200);
+
+    expect(assignToOperator.body.assignee.email).toBe("operator1@factory.local");
+
+    await request(app)
+      .patch(`/api/v1/issues/${created.body.issueId}/assign`)
+      .set("Authorization", bearer(supervisorAccessToken))
+      .send({ assigneeUserId: outsiderUserId })
+      .expect(409);
+
+    const inProgress = await request(app)
+      .patch(`/api/v1/issues/${created.body.issueId}/status`)
+      .set("Authorization", bearer(supervisorAccessToken))
+      .send({ status: "in_progress", note: "Work started" })
+      .expect(200);
+
+    expect(inProgress.body.status).toBe("in_progress");
+    expect(inProgress.body.resolvedAt).toBeNull();
+
+    const resolved = await request(app)
+      .patch(`/api/v1/issues/${created.body.issueId}/status`)
+      .set("Authorization", bearer(supervisorAccessToken))
+      .send({ status: "resolved", note: "Fixed and verified" })
+      .expect(200);
+
+    expect(resolved.body.status).toBe("resolved");
+    expect(resolved.body.resolvedBy.email).toBe("supervisor1@factory.local");
+    expect(resolved.body.resolvedAt).toBeTruthy();
+
+    const history = await request(app)
+      .get(`/api/v1/issues/${created.body.issueId}/history`)
+      .set("Authorization", bearer(supervisorAccessToken))
+      .expect(200);
+
+    expect(history.body.assignments.length).toBeGreaterThanOrEqual(1);
+    expect(history.body.statusHistory.length).toBeGreaterThanOrEqual(3);
+
+    await request(app)
+      .patch(`/api/v1/issues/${created.body.issueId}/status`)
+      .set("Authorization", bearer(outsiderAccessToken))
+      .send({ status: "closed" })
       .expect(403);
   });
 

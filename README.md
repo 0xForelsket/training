@@ -6,15 +6,18 @@ This repo contains:
 - Progress tracker with dependencies (`docs/backlog/r1_dependency_checklist.md`)
 - Bun + Express + Prisma implementation of the R1 thin slice:
   - Scan context
+  - Scan context resolution from asset QR/code value
   - Work instruction retrieval
   - Part 11-style e-signature capture
   - Audit event query
-  - Issue creation
+  - Issue creation, assignment, and status lifecycle
   - Forms and checklist submission
   - Factory feed posts (announcements/call-for-help)
 - Bun + React + Vite frontend thin slice in `web/` (shadcn/ui):
   - Login with lockout/rate-limit error handling
-  - Scan context and issue creation
+  - Scan context and issue creation/management
+  - Camera QR/code scanning path with manual fallback
+  - Offline queue + sync for issue/form submissions
   - Checklist execution and submission in scan context
   - Instruction detail + signature re-auth modal
   - Supervisor audit filtering + CSV export
@@ -85,9 +88,16 @@ Authorization: Bearer <access-token-jwt>
 
 ```bash
 bun run test
+bun run test:e2e
 bun run build
 bun run web:lint
 bun run web:build
+```
+
+Install browser runtime once for Playwright E2E:
+
+```bash
+bunx playwright install chromium
 ```
 
 Tests run with `QUEUE_DRIVER=memory` and `RATE_LIMIT_DRIVER=memory` automatically (`NODE_ENV=test`) so no Redis dependency is required for CI/unit execution.
@@ -113,11 +123,15 @@ Frontend uses dev proxy to backend at `http://localhost:3000` by default.
 - `POST /api/v1/auth/logout`
 - `GET /api/v1/auth/me`
 - `GET /api/v1/scan/:assetType/:assetId`
+- `GET /api/v1/scan/code/:codeValue`
 - `GET /api/v1/work-instructions/:instructionId`
 - `POST /api/v1/work-instructions/:instructionId/signatures`
 - `GET /api/v1/audit-events`
 - `GET /api/v1/issues`
 - `POST /api/v1/issues`
+- `GET /api/v1/issues/:issueId/history`
+- `PATCH /api/v1/issues/:issueId/assign`
+- `PATCH /api/v1/issues/:issueId/status`
 - `GET /api/v1/forms`
 - `POST /api/v1/forms/:templateId/submissions`
 - `GET /api/v1/feed`

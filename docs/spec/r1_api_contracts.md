@@ -104,6 +104,11 @@
 ```
 - Errors: `401 UNAUTHORIZED`, `403 FORBIDDEN`, `404 ASSET_NOT_FOUND`, `422 VALIDATION_ERROR`
 
+### GET `/api/v1/scan/code/:codeValue`
+- Purpose: resolve scan context from QR/asset code value
+- Response `200`: same shape as `/scan/:assetType/:assetId` plus `codeValue`
+- Errors: `401 UNAUTHORIZED`, `403 FORBIDDEN`, `404 ASSET_CODE_NOT_FOUND`
+
 ### GET `/api/v1/work-instructions/:instructionId`
 - Purpose: fetch published instruction details
 - Response `200`:
@@ -199,7 +204,8 @@
   "category": "safety",
   "priority": "high",
   "title": "Guard loose",
-  "description": "Observed loose guard on left side"
+  "description": "Observed loose guard on left side",
+  "operationId": "497a77ba-061b-4fdc-bf13-09d04775f100"
 }
 ```
 - Response `201`:
@@ -211,9 +217,11 @@
   "createdAt": "2026-02-06T00:00:00.000Z",
   "notificationQueued": true,
   "notificationJobId": "issue-created-iss_001",
-  "notificationDriver": "redis"
+  "notificationDriver": "redis",
+  "operationReplayed": false
 }
 ```
+- Idempotency behavior: replayed `operationId` returns `200` with existing `issueId` and `operationReplayed: true`.
 
 ### GET `/api/v1/issues`
 - Purpose: list issues for a machine in scope
@@ -235,16 +243,58 @@
       "description": "Observed loose guard on left side",
       "status": "open",
       "createdAt": "2026-02-06T00:00:00.000Z",
+      "updatedAt": "2026-02-06T00:00:00.000Z",
+      "resolvedAt": null,
       "reporter": {
         "id": "u_001",
         "displayName": "Operator One",
         "email": "operator1@factory.local"
-      }
+      },
+      "assignee": null,
+      "resolvedBy": null
     }
   ]
 }
 ```
 - Errors: `401 UNAUTHORIZED`, `403 FORBIDDEN`, `404 MACHINE_NOT_FOUND`, `422 VALIDATION_ERROR`
+
+### PATCH `/api/v1/issues/:issueId/assign`
+- Purpose: assign issue to a scoped user
+- Request:
+
+```json
+{
+  "assigneeUserId": "u_001"
+}
+```
+- Response `200`: issue summary including `assignee`
+- Errors: `401 UNAUTHORIZED`, `403 FORBIDDEN`, `404 ISSUE_NOT_FOUND`, `404 ASSIGNEE_NOT_FOUND`, `409 ASSIGNEE_OUT_OF_SCOPE`
+
+### PATCH `/api/v1/issues/:issueId/status`
+- Purpose: update issue status with transition validation
+- Request:
+
+```json
+{
+  "status": "resolved",
+  "note": "Fixed and verified"
+}
+```
+- Response `200`: issue summary including `resolvedAt`, `resolvedBy`
+- Errors: `401 UNAUTHORIZED`, `403 FORBIDDEN`, `404 ISSUE_NOT_FOUND`, `409 INVALID_STATUS_TRANSITION`
+
+### GET `/api/v1/issues/:issueId/history`
+- Purpose: retrieve assignment + status timeline for issue
+- Response `200`:
+
+```json
+{
+  "issueId": "iss_001",
+  "assignments": [],
+  "statusHistory": []
+}
+```
+- Errors: `401 UNAUTHORIZED`, `403 FORBIDDEN`, `404 ISSUE_NOT_FOUND`
 
 ### GET `/api/v1/forms`
 - Purpose: list active checklist templates for a machine in scope
@@ -289,6 +339,7 @@
 ```json
 {
   "machineId": "M-100",
+  "operationId": "71f11b26-a2cf-4ad1-b8ca-71fd163d1000",
   "values": [
     { "key": "guard_secured", "value": true },
     { "key": "pressure_psi", "value": 82.5 },
@@ -306,9 +357,11 @@
   "machineId": "M-100",
   "status": "submitted",
   "createdAt": "2026-02-06T00:00:00.000Z",
-  "valuesStored": 3
+  "valuesStored": 3,
+  "operationReplayed": false
 }
 ```
+- Idempotency behavior: replayed `operationId` returns `200` with existing `submissionId` and `operationReplayed: true`.
 - Errors:
   - `401 UNAUTHORIZED`
   - `403 FORBIDDEN`

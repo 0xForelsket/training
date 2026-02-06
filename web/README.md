@@ -28,8 +28,10 @@ bun run build
 ## Covered workflows
 - Login (with lockout/rate-limit error handling)
 - Scan context lookup
+- Camera QR scan with manual fallback
 - Instruction detail and e-signature capture
-- Issue creation from scan context
+- Issue creation + supervisor assignment/resolve controls
 - Checklist execution and submission from scan context
+- Offline queue and sync for issue/form submissions
 - Factory feed compose + stream
 - Supervisor audit filtering and CSV export

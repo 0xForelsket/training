@@ -1,0 +1,183 @@
+# AGENT.md
+
+Last updated: 2026-02-06
+
+This file is the working memory + runbook for contributors implementing the R1 thin slice.
+
+## R1 Status Snapshot
+
+Implemented backend scope:
+- Auth/login/refresh/logout + lockout/rate-limit behavior
+- Scan context by asset (`/scan/:assetType/:assetId`) and by code (`/scan/code/:codeValue`)
+- Work instruction fetch + Part 11 style e-signature capture
+- Audit event query/filtering
+- Issues: create, list, assign, status updates, timeline history
+- Forms/checklists: template list + submission
+- Factory feed: list + post create
+
+Implemented frontend scope:
+- Login with lockout/rate-limit messaging
+- Scan context resolution
+- Camera QR scan path with manual fallback
+- Instruction detail + signature re-auth modal
+- Issue create + supervisor assign/resolve controls
+- Forms/checklist execution and submit
+- Offline queue + sync for issue/form submissions
+- Factory feed posting/stream
+- Supervisor audit filtering + CSV export
+
+Validation status:
+- Unit/integration tests: passing
+- Frontend lint/build: passing
+- Playwright E2E: passing (`tests/e2e/r1-workflows.spec.ts`)
+- Evidence/logs captured in `docs/validation/evidence/`
+
+## What We Learned (Important)
+
+1. Route ordering matters in Express.
+- Keep `/scan/code/:codeValue` declared before `/scan/:assetType/:assetId`.
+- Otherwise `code` can be misread as `assetType`.
+
+2. Offline-safe writes need idempotency.
+- `POST /issues` and `POST /forms/:templateId/submissions` accept optional `operationId`.
+- Replay returns `200` + `operationReplayed: true` instead of duplicating records.
+- DB uniqueness is enforced for these operation ids.
+
+3. Issue lifecycle requires explicit authorization + transition validation.
+- Assign/status endpoints require `issue:update`.
+- Status transitions must be validated server-side.
+- Assignment and status changes should be written to history tables for traceability.
+
+4. Migration safety for non-empty databases.
+- Adding non-null timestamp columns may require temporary defaults during migration.
+- Backfill safely, then remove defaults if the runtime should control writes.
+
+5. Keep docs/contracts in sync with shipped behavior.
+- If endpoint behavior changes, update both `docs/spec/r1_api_contracts.md` and `openapi/r1-thin-slice.yaml`.
+
+## Basic Workflows
+
+### 1) Local Setup
+
+```bash
+bun install
+docker compose up -d postgres redis minio
+cp .env.example .env
+bunx prisma migrate dev --name init
+bun run db:seed
+```
+
+### 2) Day-to-Day Development
+
+Backend API:
+```bash
+bun run dev
+```
+
+Frontend:
+```bash
+bun run web:dev
+```
+
+Optional worker:
+```bash
+bun run worker:notifications
+```
+
+### 3) Core Product Workflows (R1)
+
+Operator scan + checklist + issue capture:
+1. Operator logs in and resolves machine via scan context (`M-100` in seed).
+2. Operator opens `Forms`, completes required checklist fields, and submits.
+3. Operator opens `Issues`, creates issue with title/description/category/priority.
+4. If offline, issue/form submit is queued and replayed when sync runs.
+
+Supervisor assignment + resolution:
+1. Supervisor logs in and resolves the same machine.
+2. Supervisor opens `Issues`, assigns issue (self or scoped user).
+3. Supervisor updates status (`open` -> `in_progress` -> `resolved`/`closed`).
+4. History is available via `/issues/:issueId/history`.
+
+Factory feed workflow:
+1. User opens `Feed`.
+2. Creates announcement or call-for-help post scoped to line/machine.
+3. Feed stream reflects newly published post in line scope.
+
+### 4) Database Change Workflow
+
+1. Update `prisma/schema.prisma`.
+2. Create/apply migration locally:
+```bash
+bunx prisma migrate dev --name <short_change_name>
+```
+3. Regenerate client if needed:
+```bash
+bunx prisma generate
+```
+4. Commit both schema and migration SQL directory.
+
+### 5) Test and Validation Workflow
+
+Standard checks:
+```bash
+bun run test
+bun run build
+bun run web:lint
+bun run web:build
+```
+
+Redis-specific integration checks:
+```bash
+bun run test:redis
+```
+
+Playwright E2E:
+```bash
+bunx playwright install chromium
+bun run test:e2e
+```
+
+### 6) API + Spec Sync Workflow
+
+When adding/changing endpoints:
+1. Update route handlers and auth permissions.
+2. Update API contract doc: `docs/spec/r1_api_contracts.md`.
+3. Update OpenAPI: `openapi/r1-thin-slice.yaml`.
+4. Validate YAML parses.
+5. Update validation evidence docs if behavior/test scope changed.
+
+### 7) Commit-Ready Checklist
+
+- New behavior covered by tests (or documented gap)
+- Lint/build/tests pass locally
+- Prisma schema + migrations committed together
+- Contracts/docs updated for endpoint changes
+- Validation evidence updated for major workflow additions
+
+## Primary File Map
+
+Backend routes:
+- `src/routes/scan.ts`
+- `src/routes/issues.ts`
+- `src/routes/forms.ts`
+- `src/routes/feed.ts`
+
+Auth and permissions:
+- `src/auth/types.ts`
+- `src/auth/permissions.ts`
+
+Frontend workflow pages:
+- `web/src/features/scan/scan-page.tsx`
+- `web/src/features/instructions/instruction-page.tsx`
+- `web/src/features/feed/feed-page.tsx`
+- `web/src/lib/offline-queue.ts`
+
+Contracts and specs:
+- `docs/spec/r1_api_contracts.md`
+- `openapi/r1-thin-slice.yaml`
+- `docs/spec/r1_ui_flows.md`
+- `docs/spec/r1_user_journeys.md`
+
+Validation artifacts:
+- `docs/validation/README.md`
+- `docs/validation/evidence/`

@@ -36,10 +36,14 @@ Use this as the primary execution tracker for R1. Keep statuses current as work 
 | [x] | R1-064 | Back rate limiting with Redis for distributed deployments | R1-061, R1-002 | `src/middleware/rate-limit.ts`, `tests/redis-rate-limit.integration.test.ts`, `bun run test:redis` |
 | [x] | R1-070 | Build frontend thin slice with shadcn/ui | R1-060, R1-021, R1-022, R1-030, R1-032, R1-040 | `web/src/features/*`, route-level code splitting, `bun run web:build` + `bun run web:lint` passing |
 | [x] | R1-071 | Add scan-context tabs and scoped issue list feature | R1-040, R1-070 | `GET /issues` + FE `Instructions/Issues/Forms` tabs, `tests/thin-slice.test.ts` updated |
+| [x] | R1-072 | Implement issue assignment and resolve lifecycle | R1-040, R1-070 | `PATCH /issues/:issueId/assign`, `PATCH /issues/:issueId/status`, `src/routes/issues.ts`, issue assignment/status history in Prisma |
+| [x] | R1-073 | Enable QR code scan resolution in UI and API | R1-021, R1-070 | `GET /scan/code/:codeValue`, camera scan controls in `web/src/features/scan/scan-page.tsx` |
+| [x] | R1-074 | Add offline queue and sync for forms/issues | R1-072, R1-073 | `web/src/lib/offline-queue.ts`, idempotent `operationId` on issue/form submission APIs + storage |
+| [x] | R1-075 | Add FE Playwright E2E and validation evidence | R1-074 | `tests/e2e/r1-workflows.spec.ts`, `playwright.config.ts`, `docs/validation/evidence/R1_FE_E2E_execution_2026-02-06.md` |
 
 ## Critical Path (Current)
 - No open critical-path items in this R1 checklist snapshot.
 
 ## Next Up
 - Replace temporary QA placeholders with named approvers/signatures.
-- Add FE E2E validation (Playwright) and append run artifacts to validation evidence pack.
+- Expand offline queue contract to include issue status transitions and feed posting.
