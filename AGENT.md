@@ -29,6 +29,12 @@ Started post-R1 work:
   - `PATCH /api/v1/huddle/cards/:cardId`
 - DB model added: `HuddleCard` with `HuddleCardStatus`
 - Permission set added: `huddle:read`, `huddle:create`, `huddle:update`
+- R2-004 MES KPI read adapter (mock-first) is now implemented:
+  - `GET /api/v1/mes/kpis`
+  - Adapter service with `mock|http` driver support and configurable retry/timeout
+- Permission added: `mes:read`
+- Contract tests added: `tests/post-r1-mes-kpi.test.ts`, `tests/mes-kpi-adapter.test.ts`
+- API contract doc: `docs/spec/r2_mes_kpi_api_contracts.md`
 - Frontend pages added:
   - `web/src/features/skills/skills-page.tsx`
   - `web/src/features/huddle/huddle-page.tsx`
@@ -84,6 +90,10 @@ Validation status:
 
 5. Keep docs/contracts in sync with shipped behavior.
 - If endpoint behavior changes, update both `docs/spec/r1_api_contracts.md` and `openapi/r1-thin-slice.yaml`.
+
+6. External adapter calls need explicit timeout + retry boundaries.
+- Use bounded retries with exponential backoff for transient faults.
+- Treat upstream schema mismatches as hard failures (no blind retries).
 
 ## Basic Workflows
 
@@ -150,6 +160,12 @@ Post-R1 huddle board workflow:
 3. Team updates blocker status (`open`, `in_progress`, `blocked`, `done`) during shift huddles.
 4. Board view surfaces open issues + calls-for-help context for the same line.
 
+Post-R1 MES KPI workflow:
+1. Client requests `GET /mes/kpis?line=<line>&windowMinutes=<window>` (optional `machineId`).
+2. API enforces line scope and validates machine-line consistency.
+3. Adapter returns mock KPI snapshot by default (`MES_KPI_DRIVER=mock`).
+4. In `http` mode, adapter applies timeout + retry controls before returning snapshot or explicit upstream error.
+
 ### 4) Database Change Workflow
 
 1. Update `prisma/schema.prisma`.
@@ -210,6 +226,7 @@ Backend routes:
 - `src/routes/feed.ts`
 - `src/routes/skills.ts`
 - `src/routes/huddle.ts`
+- `src/routes/mes.ts`
 
 Auth and permissions:
 - `src/auth/types.ts`
@@ -228,6 +245,9 @@ Contracts and specs:
 - `openapi/r1-thin-slice.yaml`
 - `docs/spec/r1_ui_flows.md`
 - `docs/spec/r1_user_journeys.md`
+- `docs/spec/r2_skills_matrix_api_contracts.md`
+- `docs/spec/r2_instruction_retraining_api_contracts.md`
+- `docs/spec/r2_mes_kpi_api_contracts.md`
 
 Validation artifacts:
 - `docs/validation/README.md`

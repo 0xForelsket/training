@@ -145,7 +145,11 @@ Frontend uses dev proxy to backend at `http://localhost:3000` by default.
 - `POST /api/v1/skills/assignments`
 - `PATCH /api/v1/skills/assignments/:assignmentId/status`
 - `GET /api/v1/skills/matrix`
+- `GET /api/v1/huddle/board`
+- `POST /api/v1/huddle/cards`
+- `PATCH /api/v1/huddle/cards/:cardId`
 - `POST /api/v1/work-instructions/:instructionId/publish` (revision-driven retraining assignments)
+- `GET /api/v1/mes/kpis` (mock-first MES KPI adapter with retry/timeout controls)
 
 ## Seed Data
 - Machine: `M-100`

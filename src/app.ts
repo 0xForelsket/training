@@ -9,6 +9,7 @@ import { formsRouter } from "./routes/forms.js";
 import { feedRouter } from "./routes/feed.js";
 import { skillsRouter } from "./routes/skills.js";
 import { huddleRouter } from "./routes/huddle.js";
+import { mesRouter } from "./routes/mes.js";
 import { errorHandler, notFoundHandler } from "./middleware/error-handler.js";
 import { authenticate } from "./middleware/auth.js";
 
@@ -27,6 +28,7 @@ app.use("/api/v1", formsRouter);
 app.use("/api/v1", feedRouter);
 app.use("/api/v1", skillsRouter);
 app.use("/api/v1", huddleRouter);
+app.use("/api/v1", mesRouter);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

@@ -18,7 +18,8 @@ const rolePermissions: Record<string, Permission[]> = {
     "skill:update_self",
     "huddle:read",
     "huddle:create",
-    "huddle:update"
+    "huddle:update",
+    "mes:read"
   ],
   supervisor: [
     "scan:read",
@@ -37,6 +38,7 @@ const rolePermissions: Record<string, Permission[]> = {
     "huddle:read",
     "huddle:create",
     "huddle:update",
+    "mes:read",
     "audit:read"
   ],
   department_manager: [
@@ -56,6 +58,7 @@ const rolePermissions: Record<string, Permission[]> = {
     "huddle:read",
     "huddle:create",
     "huddle:update",
+    "mes:read",
     "audit:read"
   ],
   plant_admin: [
@@ -75,6 +78,7 @@ const rolePermissions: Record<string, Permission[]> = {
     "huddle:read",
     "huddle:create",
     "huddle:update",
+    "mes:read",
     "audit:read"
   ],
   system_admin: [
@@ -94,6 +98,7 @@ const rolePermissions: Record<string, Permission[]> = {
     "huddle:read",
     "huddle:create",
     "huddle:update",
+    "mes:read",
     "audit:read"
   ]
 };
