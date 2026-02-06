@@ -10,7 +10,7 @@ import type { SignatureCreateResponse, WorkInstructionResponse } from "@/lib/api
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardFooter, CardHeader } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -112,7 +112,7 @@ export function InstructionPage(): ReactElement {
 
   if (!instructionId) {
     return (
-      <Card>
+      <Card className="ui-surface">
         <CardContent className="py-10">
           <p className="text-sm text-zinc-700">Instruction id is missing.</p>
         </CardContent>
@@ -122,7 +122,7 @@ export function InstructionPage(): ReactElement {
 
   if (instructionQuery.isLoading) {
     return (
-      <Card>
+      <Card className="ui-surface">
         <CardContent className="flex items-center gap-3 py-10 text-zinc-700">
           <LoaderCircle className="h-5 w-5 animate-spin" />
           Loading instruction...
@@ -147,7 +147,7 @@ export function InstructionPage(): ReactElement {
 
   if (!instructionQuery.data) {
     return (
-      <Card>
+      <Card className="ui-surface">
         <CardContent className="py-10 text-sm text-zinc-700">Instruction payload was empty.</CardContent>
       </Card>
     );
@@ -157,23 +157,25 @@ export function InstructionPage(): ReactElement {
 
   return (
     <div className="space-y-6">
-      <Card className="border-black/10 bg-white/95">
+      <section className="ui-surface px-5 py-5 md:px-6">
+        <p className="ui-kicker">Instruction Detail</p>
+        <h1 className="ui-page-title mt-2">{instruction.title}</h1>
+        <p className="ui-subtitle mt-2">Instruction ID: {instruction.instructionId}</p>
+      </section>
+
+      <Card className="ui-surface-strong">
         <CardHeader>
-          <CardTitle className="text-zinc-900">{instruction.title}</CardTitle>
-          <CardDescription>
-            Instruction ID: {instruction.instructionId} · Machine: {instruction.machineId}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
           <div className="flex flex-wrap items-center gap-2">
-            <Badge variant="secondary">Published v{instruction.publishedVersion.version}</Badge>
-            <Badge variant="outline">Meaning: {instruction.signatureRequirement.meaning}</Badge>
-            <Badge variant="outline">
+            <Badge variant="secondary" className="rounded-full">Published v{instruction.publishedVersion.version}</Badge>
+            <Badge variant="outline" className="rounded-full">Meaning: {instruction.signatureRequirement.meaning}</Badge>
+            <Badge variant="outline" className="rounded-full">
               Published: {dayjs(instruction.publishedVersion.publishedAt).format("YYYY-MM-DD HH:mm")}
             </Badge>
           </div>
-
-          <div className="rounded-2xl border border-black/10 bg-zinc-950 p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap text-zinc-100">
+          <CardDescription className="pt-2">Machine: {instruction.machineId}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <div className="rounded-2xl border border-zinc-900/15 bg-zinc-950 p-4 font-mono text-xs leading-relaxed whitespace-pre-wrap text-zinc-100 md:p-5">
             {contentPreview}
           </div>
         </CardContent>
@@ -226,7 +228,7 @@ export function InstructionPage(): ReactElement {
                   />
                 </div>
 
-                <div className="rounded-xl border border-black/10 bg-zinc-50 p-3 text-xs text-zinc-600">
+                <div className="rounded-xl border border-zinc-900/12 bg-zinc-50 p-3 text-xs text-zinc-600">
                   Device ID: <span className="font-mono text-zinc-900">{deviceId}</span>
                 </div>
 

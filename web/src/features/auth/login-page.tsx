@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type ReactElement } from "react";
-import { ShieldCheck, TimerReset, TriangleAlert } from "lucide-react";
+import { LockKeyhole, ShieldCheck, TimerReset, TriangleAlert } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/app/auth-context";
 import { ApiRequestError, isApiRequestError } from "@/lib/api-error";
@@ -73,41 +73,48 @@ export function LoginPage(): ReactElement {
   }
 
   return (
-    <div className="relative min-h-screen overflow-hidden bg-[radial-gradient(circle_at_18%_10%,rgba(255,132,0,0.25),transparent_35%),radial-gradient(circle_at_90%_85%,rgba(7,99,214,0.18),transparent_34%),linear-gradient(180deg,#f6f4ee,#fafaf9)] px-4 py-12">
-      <div className="mx-auto grid w-full max-w-6xl gap-8 lg:grid-cols-[1.05fr_0.95fr]">
-        <section className="space-y-6 rounded-3xl border border-black/10 bg-white/70 p-8 shadow-xl backdrop-blur-sm">
-          <Badge className="rounded-full border border-black/15 bg-white text-zinc-700">R1 Launch Console</Badge>
-          <h1 className="text-balance text-4xl font-bold tracking-tight text-zinc-900 md:text-5xl">
-            Compliance-first execution UI for the factory floor.
-          </h1>
-          <p className="max-w-xl text-base text-zinc-700">
-            Operator and supervisor workflows run against live R1 APIs with auditability, signature re-authentication,
-            and issue queue traceability.
-          </p>
+    <div className="relative min-h-screen overflow-hidden px-4 py-10 md:py-14">
+      <div className="mx-auto grid w-full max-w-6xl gap-8 lg:grid-cols-[1.1fr_0.9fr]">
+        <section className="relative overflow-hidden rounded-3xl border border-zinc-900/15 bg-zinc-950 p-8 text-zinc-100 shadow-[0_24px_70px_-35px_rgb(0_0_0_/_0.8)] md:p-10">
+          <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_22%_15%,rgba(255,181,89,0.26),transparent_36%),radial-gradient(circle_at_82%_20%,rgba(58,138,243,0.22),transparent_30%)]" />
+          <div className="relative space-y-7">
+            <Badge className="rounded-full border border-white/30 bg-white/10 text-zinc-100">R1 Launch Console</Badge>
+            <h1 className="text-balance text-4xl font-semibold leading-tight md:text-5xl">
+              Shopfloor actions, signature traceability, and audit context in one console.
+            </h1>
+            <p className="max-w-xl text-sm leading-relaxed text-zinc-300 md:text-base">
+              This interface is optimized for shared tablets and fast operator execution while preserving Part 11-style
+              controls and accountability.
+            </p>
 
-          <div className="grid gap-3 md:grid-cols-3">
-            {demoUsers.map((demo) => (
-              <button
-                key={demo.email}
-                type="button"
-                onClick={() => {
-                  setEmail(demo.email);
-                  setSecret(demo.secret);
-                }}
-                className="group rounded-2xl border border-black/10 bg-zinc-50 p-3 text-left transition hover:-translate-y-0.5 hover:bg-white hover:shadow"
-              >
-                <p className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Seed User</p>
-                <p className="mt-1 text-sm font-semibold text-zinc-900">{demo.label}</p>
-                <p className="mt-1 text-xs text-zinc-600">{demo.email}</p>
-              </button>
-            ))}
+            <div className="grid gap-3 sm:grid-cols-3">
+              {demoUsers.map((demo) => (
+                <button
+                  key={demo.email}
+                  type="button"
+                  onClick={() => {
+                    setEmail(demo.email);
+                    setSecret(demo.secret);
+                  }}
+                  className="rounded-2xl border border-white/20 bg-white/8 p-3 text-left transition hover:-translate-y-0.5 hover:bg-white/15"
+                >
+                  <p className="ui-kicker text-zinc-300">Seed User</p>
+                  <p className="mt-1 text-sm font-semibold text-zinc-100">{demo.label}</p>
+                  <p className="mt-1 text-xs text-zinc-300">{demo.email}</p>
+                </button>
+              ))}
+            </div>
           </div>
         </section>
 
-        <Card className="border-black/15 bg-white/95 shadow-2xl">
-          <CardHeader className="space-y-1">
-            <CardTitle className="text-2xl text-zinc-900">Sign in</CardTitle>
-            <CardDescription>Authenticate with your pilot credentials.</CardDescription>
+        <Card className="ui-surface-strong border-zinc-900/15">
+          <CardHeader className="space-y-2">
+            <div className="flex items-center gap-2 text-zinc-500">
+              <LockKeyhole className="h-4 w-4" />
+              <span className="ui-kicker">Secure Authentication</span>
+            </div>
+            <CardTitle className="text-3xl text-zinc-950">Sign in</CardTitle>
+            <CardDescription>Use pilot credentials to continue.</CardDescription>
           </CardHeader>
           <CardContent>
             <form className="space-y-5" onSubmit={handleSubmit}>
@@ -144,7 +151,7 @@ export function LoginPage(): ReactElement {
                 </Alert>
               ) : null}
 
-              <Button className="w-full gap-2" type="submit" disabled={loading}>
+              <Button className="h-10 w-full gap-2 text-sm" type="submit" disabled={loading}>
                 <ShieldCheck className="h-4 w-4" />
                 {loading ? "Signing in..." : "Sign in"}
               </Button>

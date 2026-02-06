@@ -156,13 +156,19 @@ export function AuditPage(): ReactElement {
 
   return (
     <div className="space-y-6">
-      <Card className="border-black/10 bg-white/95">
+      <section className="ui-surface px-5 py-5 md:px-6">
+        <p className="ui-kicker">Supervisor Workflow</p>
+        <h1 className="ui-page-title mt-2">Audit Timeline</h1>
+        <p className="ui-subtitle mt-2 max-w-2xl">Filter and export append-only records by entity scope.</p>
+      </section>
+
+      <Card className="ui-surface-strong">
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-zinc-900">
+          <CardTitle className="flex items-center gap-2 text-zinc-950">
             <FileClock className="h-5 w-5" />
-            Audit Timeline
+            Query Filters
           </CardTitle>
-          <CardDescription>Filter and export append-only audit records by entity scope.</CardDescription>
+          <CardDescription>Set entity + range filters, then run query.</CardDescription>
         </CardHeader>
         <CardContent>
           <form className="grid gap-4 md:grid-cols-3 xl:grid-cols-6" onSubmit={handleFiltersSubmit}>
@@ -250,7 +256,7 @@ export function AuditPage(): ReactElement {
       </Card>
 
       {auditQuery.isFetching ? (
-        <Card>
+        <Card className="ui-surface">
           <CardContent className="flex items-center gap-3 py-8 text-zinc-700">
             <LoaderCircle className="h-5 w-5 animate-spin" />
             Loading audit events...
@@ -266,10 +272,10 @@ export function AuditPage(): ReactElement {
       ) : null}
 
       {auditQuery.data ? (
-        <Card className="border-black/10 bg-white/95">
+        <Card className="ui-surface-strong">
           <CardHeader className="flex flex-row items-center justify-between gap-3">
             <div>
-              <CardTitle className="text-zinc-900">Results</CardTitle>
+              <CardTitle className="text-zinc-950">Results</CardTitle>
               <CardDescription>{auditQuery.data.items.length} row(s) returned</CardDescription>
             </div>
             <Button variant="outline" className="gap-2" onClick={exportCsv} disabled={auditQuery.data.items.length === 0}>
@@ -279,11 +285,11 @@ export function AuditPage(): ReactElement {
           </CardHeader>
           <CardContent>
             {auditQuery.data.items.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-black/15 bg-zinc-50 p-8 text-center text-sm text-zinc-600">
+              <div className="rounded-xl border border-dashed border-zinc-900/20 bg-zinc-50 p-8 text-center text-sm text-zinc-600">
                 No events matched this filter.
               </div>
             ) : (
-              <div className="overflow-x-auto rounded-xl border border-black/10">
+              <div className="overflow-x-auto rounded-xl border border-zinc-900/15 bg-white">
                 <Table>
                   <TableHeader>
                     <TableRow>
