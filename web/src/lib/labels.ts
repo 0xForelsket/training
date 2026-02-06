@@ -25,6 +25,20 @@ const priorityLabels: Record<string, string> = {
   low: "Low",
   medium: "Medium",
   high: "High",
+  critical: "Critical",
+};
+
+const skillAssignmentStatusLabels: Record<string, string> = {
+  assigned: "Assigned",
+  in_progress: "In Progress",
+  completed: "Completed",
+};
+
+const huddleCardStatusLabels: Record<string, string> = {
+  open: "Open",
+  in_progress: "In Progress",
+  blocked: "Blocked",
+  done: "Done",
 };
 
 const errorCodeLabels: Record<string, string> = {
@@ -55,6 +69,14 @@ export function entityTypeLabel(type: string): string {
 
 export function priorityLabel(priority: string): string {
   return priorityLabels[priority] ?? priority;
+}
+
+export function skillAssignmentStatusLabel(status: string): string {
+  return skillAssignmentStatusLabels[status] ?? status;
+}
+
+export function huddleCardStatusLabel(status: string): string {
+  return huddleCardStatusLabels[status] ?? status;
 }
 
 export function errorCodeLabel(code: string): string {

@@ -77,6 +77,13 @@ enum SkillAssignmentStatus {
   completed
 }
 
+enum HuddleCardStatus {
+  open
+  in_progress
+  blocked
+  done
+}
+
 model User {
   id                       String               @id @default(cuid())
   email                    String               @unique
@@ -102,6 +109,8 @@ model User {
   assignedSkills           SkillAssignment[]    @relation("SkillAssignee")
   skillAssignmentsIssued   SkillAssignment[]    @relation("SkillAssignedBy")
   completedSkillAssignments SkillAssignment[]   @relation("SkillCompletedBy")
+  huddleCardsOwned         HuddleCard[]         @relation("HuddleOwner")
+  huddleCardsCreated       HuddleCard[]         @relation("HuddleCreator")
   scopes                   UserScope[]
   sessions                 AuthSession[]
 }
@@ -380,6 +389,25 @@ model SkillAssignment {
   @@index([completedByUserId])
   @@index([triggeredByInstructionVersionId])
   @@unique([skillId, assigneeUserId, triggeredByInstructionVersionId])
+}
+
+model HuddleCard {
+  id              String           @id @default(cuid())
+  line            String
+  title           String
+  description     String?
+  status          HuddleCardStatus @default(open)
+  ownerUserId     String?
+  owner           User?            @relation("HuddleOwner", fields: [ownerUserId], references: [id], onDelete: SetNull)
+  dueAt           DateTime?
+  createdByUserId String
+  createdBy       User             @relation("HuddleCreator", fields: [createdByUserId], references: [id])
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  @@index([line, status, dueAt])
+  @@index([ownerUserId, status])
+  @@index([createdByUserId, createdAt])
 }
 
 model UserScope {

@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import { ActivitySquare, FileClock, LogOut, Megaphone, PanelLeft, QrCode } from "lucide-react";
+import { ActivitySquare, Blocks, FileClock, LogOut, Megaphone, PanelLeft, QrCode, UsersRound } from "lucide-react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import {
@@ -21,6 +21,8 @@ import { scopeDisplay } from "@/lib/labels";
 
 const navItems = [
   { to: "/scan", label: "Scan", icon: QrCode },
+  { to: "/skills", label: "Skills", icon: UsersRound },
+  { to: "/huddle", label: "Huddle", icon: Blocks },
   { to: "/audit", label: "Audit", icon: FileClock },
   { to: "/feed", label: "Feed", icon: Megaphone },
 ];
@@ -44,7 +46,7 @@ export function AppShell(): ReactElement {
             </div>
             <div>
               <p className="text-sm font-semibold leading-none">Connected Worker</p>
-              <p className="mt-1 text-xs text-muted-foreground">R1 Console</p>
+              <p className="mt-1 text-xs text-muted-foreground">R2 Console</p>
             </div>
           </div>
         </SidebarHeader>

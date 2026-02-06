@@ -15,6 +15,9 @@ export type Permission =
   | "skill:read"
   | "skill:manage"
   | "skill:update_self"
+  | "huddle:read"
+  | "huddle:create"
+  | "huddle:update"
   | "audit:read";
 
 export interface AuthUser {

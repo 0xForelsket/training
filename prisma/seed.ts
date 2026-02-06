@@ -10,6 +10,7 @@ export async function seedDatabase(): Promise<{
   instructionId: string;
   formTemplateId: string;
   skillId: string;
+  huddleCardId: string;
 }> {
   await prisma.userScope.deleteMany();
   await prisma.auditEvent.deleteMany();
@@ -20,6 +21,7 @@ export async function seedDatabase(): Promise<{
   await prisma.formTemplate.deleteMany();
   await prisma.skillAssignment.deleteMany();
   await prisma.skill.deleteMany();
+  await prisma.huddleCard.deleteMany();
   await prisma.feedPost.deleteMany();
   await prisma.issue.deleteMany();
   await prisma.instructionVersion.deleteMany();
@@ -186,6 +188,18 @@ export async function seedDatabase(): Promise<{
     ]
   });
 
+  const huddleCard = await prisma.huddleCard.create({
+    data: {
+      line: machine.line,
+      title: "Seal drift on startup",
+      description: "Intermittent seal drift observed on first 2 cycles. Validate guide alignment before full run.",
+      status: "blocked",
+      ownerUserId: supervisor.id,
+      dueAt: new Date(Date.now() + 1000 * 60 * 60 * 6),
+      createdByUserId: operator.id
+    }
+  });
+
   const skill = await prisma.skill.create({
     data: {
       key: "startup_safety_check",
@@ -213,7 +227,8 @@ export async function seedDatabase(): Promise<{
     outsiderId: outsider.id,
     instructionId: instruction.id,
     formTemplateId: formTemplate.id,
-    skillId: skill.id
+    skillId: skill.id,
+    huddleCardId: huddleCard.id
   };
 }
 

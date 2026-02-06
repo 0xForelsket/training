@@ -2,7 +2,7 @@
 
 Last updated: 2026-02-06
 
-This file is the working memory + runbook for contributors implementing the R1 thin slice.
+This file is the working memory + runbook for contributors implementing the R1 thin slice and post-R1 increments.
 
 ## Post-R1 Increment Snapshot
 
@@ -23,6 +23,16 @@ Started post-R1 work:
 - Integration tests added: `tests/post-r1-skills.test.ts`
 - Retraining tests added: `tests/post-r1-retraining.test.ts`
 - API contract doc: `docs/spec/r2_skills_matrix_api_contracts.md`
+- R2-003 Huddle Board core (backend + frontend) is now implemented:
+  - `GET /api/v1/huddle/board`
+  - `POST /api/v1/huddle/cards`
+  - `PATCH /api/v1/huddle/cards/:cardId`
+- DB model added: `HuddleCard` with `HuddleCardStatus`
+- Permission set added: `huddle:read`, `huddle:create`, `huddle:update`
+- Frontend pages added:
+  - `web/src/features/skills/skills-page.tsx`
+  - `web/src/features/huddle/huddle-page.tsx`
+- E2E coverage added: `tests/e2e/r2-skills-huddle.spec.ts`
 
 ## R1 Status Snapshot
 
@@ -49,7 +59,7 @@ Implemented frontend scope:
 Validation status:
 - Unit/integration tests: passing
 - Frontend lint/build: passing
-- Playwright E2E: passing (`tests/e2e/r1-workflows.spec.ts`)
+- Playwright E2E: passing (`tests/e2e/r1-workflows.spec.ts`, `tests/e2e/r2-skills-huddle.spec.ts`)
 - Evidence/logs captured in `docs/validation/evidence/`
 
 ## What We Learned (Important)
@@ -134,6 +144,12 @@ Post-R1 instruction retraining workflow:
 2. System archives previous published revision and creates a new published version.
 3. If retraining is enabled, system creates line-scoped retraining assignments linked to that version.
 
+Post-R1 huddle board workflow:
+1. Supervisor or operator opens `Huddle` for an in-scope line.
+2. User creates blocker card with optional owner/due date.
+3. Team updates blocker status (`open`, `in_progress`, `blocked`, `done`) during shift huddles.
+4. Board view surfaces open issues + calls-for-help context for the same line.
+
 ### 4) Database Change Workflow
 
 1. Update `prisma/schema.prisma`.
@@ -192,6 +208,8 @@ Backend routes:
 - `src/routes/issues.ts`
 - `src/routes/forms.ts`
 - `src/routes/feed.ts`
+- `src/routes/skills.ts`
+- `src/routes/huddle.ts`
 
 Auth and permissions:
 - `src/auth/types.ts`
@@ -201,6 +219,8 @@ Frontend workflow pages:
 - `web/src/features/scan/scan-page.tsx`
 - `web/src/features/instructions/instruction-page.tsx`
 - `web/src/features/feed/feed-page.tsx`
+- `web/src/features/skills/skills-page.tsx`
+- `web/src/features/huddle/huddle-page.tsx`
 - `web/src/lib/offline-queue.ts`
 
 Contracts and specs:

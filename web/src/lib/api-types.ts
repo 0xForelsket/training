@@ -200,3 +200,179 @@ export interface FeedListResponse {
 }
 
 export type FeedCreateResponse = FeedPostItem;
+
+export type SkillAssignmentStatus = "assigned" | "in_progress" | "completed";
+
+export interface SkillItem {
+  skillId: string;
+  key: string;
+  name: string;
+  description: string | null;
+  line: string;
+  active: boolean;
+  createdAt: string;
+  createdBy: {
+    id: string;
+    displayName: string;
+    email: string;
+  };
+}
+
+export interface SkillListResponse {
+  items: SkillItem[];
+}
+
+export interface SkillAssignmentItem {
+  assignmentId: string;
+  line: string;
+  status: SkillAssignmentStatus;
+  dueAt: string | null;
+  completedAt: string | null;
+  note: string | null;
+  assignedAt: string;
+  updatedAt: string;
+  triggeredByInstructionVersionId: string | null;
+  skill: {
+    skillId: string;
+    key: string;
+    name: string;
+    description: string | null;
+    active: boolean;
+  };
+  assignee: {
+    id: string;
+    displayName: string;
+    email: string;
+  };
+  assignedBy: {
+    id: string;
+    displayName: string;
+    email: string;
+  };
+  completedBy: {
+    id: string;
+    displayName: string;
+    email: string;
+  } | null;
+}
+
+export interface SkillAssignmentListResponse {
+  items: SkillAssignmentItem[];
+}
+
+export interface SkillMatrixSkill {
+  skillId: string;
+  key: string;
+  name: string;
+  description: string | null;
+  active: boolean;
+}
+
+export interface SkillMatrixCell {
+  assignmentId: string;
+  userId: string;
+  skillId: string;
+  status: SkillAssignmentStatus;
+  dueAt: string | null;
+  completedAt: string | null;
+  assignedAt: string;
+}
+
+export interface SkillMatrixSummaryItem {
+  userId: string;
+  assigned: number;
+  inProgress: number;
+  completed: number;
+}
+
+export interface SkillMatrixResponse {
+  line: string;
+  skills: SkillMatrixSkill[];
+  users: Array<{
+    id: string;
+    displayName: string;
+    email: string;
+  }>;
+  cells: SkillMatrixCell[];
+  summary: SkillMatrixSummaryItem[];
+}
+
+export type SkillCreateResponse = SkillItem;
+export type SkillAssignmentCreateResponse = SkillAssignmentItem;
+export type SkillAssignmentUpdateResponse = SkillAssignmentItem;
+
+export type HuddleCardStatus = "open" | "in_progress" | "blocked" | "done";
+
+export interface HuddleCardItem {
+  cardId: string;
+  line: string;
+  title: string;
+  description: string | null;
+  status: HuddleCardStatus;
+  dueAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  owner: {
+    id: string;
+    displayName: string;
+    email: string;
+  } | null;
+  createdBy: {
+    id: string;
+    displayName: string;
+    email: string;
+  };
+}
+
+export interface HuddleBoardResponse {
+  line: string;
+  users: Array<{
+    id: string;
+    displayName: string;
+    email: string;
+  }>;
+  blockers: HuddleCardItem[];
+  openIssues: Array<{
+    issueId: string;
+    machineId: string;
+    machineName: string;
+    title: string;
+    status: "open" | "in_progress" | "resolved" | "closed";
+    priority: "low" | "medium" | "high" | "critical";
+    createdAt: string;
+    assignee: {
+      id: string;
+      displayName: string;
+      email: string;
+    } | null;
+    reporter: {
+      id: string;
+      displayName: string;
+      email: string;
+    };
+  }>;
+  callsForHelp: Array<{
+    postId: string;
+    line: string;
+    machineId: string | null;
+    title: string;
+    message: string;
+    createdAt: string;
+    author: {
+      id: string;
+      displayName: string;
+      email: string;
+    };
+  }>;
+  summary: {
+    openBlockers: number;
+    inProgressBlockers: number;
+    blockedBlockers: number;
+    overdueBlockers: number;
+    openIssues: number;
+    callsForHelp: number;
+  };
+}
+
+export type HuddleCardCreateResponse = HuddleCardItem;
+export type HuddleCardUpdateResponse = HuddleCardItem;

@@ -61,7 +61,7 @@ test("operator + supervisor workflows cover R1 forms/issues/feed", async ({ page
   await page.getByRole("option", { name: "Resolved" }).click();
   await issueCard.locator("[data-testid^='issue-status-update-']").click();
   await page.getByRole("button", { name: "Confirm" }).click();
-  await expect(issueCard.getByText("Resolved")).toBeVisible();
+  await expect(issueCard.locator("[data-testid^='issue-status-select-']")).toContainText("Resolved");
 
   await page.getByRole("link", { name: "Feed" }).click();
   await expect(page).toHaveURL(/\/feed$/);
