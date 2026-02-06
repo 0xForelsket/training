@@ -277,10 +277,12 @@
 ```json
 {
   "status": "resolved",
-  "note": "Fixed and verified"
+  "note": "Fixed and verified",
+  "operationId": "4b90d00b-e6b6-4491-83c3-feca7233f1bd"
 }
 ```
 - Response `200`: issue summary including `resolvedAt`, `resolvedBy`
+- Idempotency behavior: replayed `operationId` returns `200` with existing issue state and `operationReplayed: true`.
 - Errors: `401 UNAUTHORIZED`, `403 FORBIDDEN`, `404 ISSUE_NOT_FOUND`, `409 INVALID_STATUS_TRANSITION`
 
 ### GET `/api/v1/issues/:issueId/history`
@@ -410,10 +412,12 @@
   "line": "Line A",
   "machineId": "M-100",
   "title": "Line A kickoff",
-  "message": "Shift kickoff starts at 14:00 in the line huddle area."
+  "message": "Shift kickoff starts at 14:00 in the line huddle area.",
+  "operationId": "7ea25ff4-351b-4577-9dc3-c5ec5db4cbf2"
 }
 ```
 - Response `201`: same shape as feed item
+- Idempotency behavior: replayed `operationId` returns `200` with existing `postId` and `operationReplayed: true`.
 - Errors: `401 UNAUTHORIZED`, `403 FORBIDDEN`, `404 MACHINE_NOT_FOUND`, `409 MACHINE_LINE_MISMATCH`, `422 VALIDATION_ERROR`
 
 ## Versioning Rule

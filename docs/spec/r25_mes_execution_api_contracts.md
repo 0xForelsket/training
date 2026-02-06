@@ -8,12 +8,14 @@
 
 ## Permissions
 - `mes:read`
+- `mes:plan`
 - `mes:execute`
 - `mes:manage`
 
 Default role mapping:
+- Planner: `mes:read`, `mes:plan`
 - Operator: `mes:read`, `mes:execute`
-- Supervisor and above: `mes:read`, `mes:execute`, `mes:manage`
+- Supervisor and above: `mes:read`, `mes:plan`, `mes:execute`, `mes:manage`
 
 ## Endpoint Groups
 
@@ -24,6 +26,11 @@ Default role mapping:
 - `PATCH /mes/work-orders/:workOrderId/status`
 - `PATCH /mes/work-orders/:workOrderId/operations/:operationId`
 - `POST /mes/work-orders/:workOrderId/events`
+
+Permission split:
+- Planning endpoints: `POST /mes/work-orders`, `PATCH /mes/dispatch/work-orders/:workOrderId/schedule` require `mes:plan`.
+- Operator execution endpoints require `mes:execute`.
+- Manage-only lifecycle endpoints (e.g. nonconformance disposition, integration retry) require `mes:manage`.
 
 ### 2) Downtime + OEE
 - `POST /mes/downtime-events`

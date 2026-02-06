@@ -4,6 +4,8 @@ import { env } from "../config.js";
 import { AppError } from "../lib/errors.js";
 import { sha256 } from "../lib/hash.js";
 import { issueAccessToken } from "../auth/tokens.js";
+import { listRolePermissions } from "../auth/permissions.js";
+import type { Permission } from "../auth/types.js";
 
 interface SessionMetadata {
   ipAddress?: string;
@@ -15,6 +17,7 @@ interface SessionUserShape {
   email: string;
   displayName: string;
   role: string;
+  permissions: Permission[];
   scopes: Array<{
     scopeType: ScopeType;
     scopeValue: string;
@@ -51,6 +54,7 @@ function toSessionUserShape(user: {
     email: user.email,
     displayName: user.displayName,
     role: user.role,
+    permissions: listRolePermissions(user.role),
     scopes: user.scopes
   };
 }

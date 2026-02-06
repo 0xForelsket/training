@@ -19,7 +19,8 @@ const feedCreateBodySchema = z.object({
   line: z.string().min(1),
   machineId: z.string().min(1).optional(),
   title: z.string().min(1),
-  message: z.string().min(1)
+  message: z.string().min(1),
+  operationId: z.string().uuid().optional()
 });
 
 export const feedRouter = Router();
@@ -108,6 +109,37 @@ feedRouter.post("/feed", requirePermission("feed:create"), async (req, res, next
     const auth = requireAuthContext(req);
     const body = feedCreateBodySchema.parse(req.body);
 
+    if (body.operationId) {
+      const replayed = await prisma.feedPost.findUnique({
+        where: { operationId: body.operationId },
+        include: {
+          author: {
+            select: {
+              id: true,
+              displayName: true,
+              email: true
+            }
+          }
+        }
+      });
+
+      if (replayed) {
+        assertLineScope(req, replayed.line);
+        res.status(200).json({
+          postId: replayed.id,
+          type: replayed.type,
+          line: replayed.line,
+          machineId: replayed.machineId,
+          title: replayed.title,
+          message: replayed.message,
+          createdAt: replayed.createdAt,
+          author: replayed.author,
+          operationReplayed: true
+        });
+        return;
+      }
+    }
+
     assertLineScope(req, body.line);
 
     if (body.machineId) {
@@ -132,7 +164,8 @@ feedRouter.post("/feed", requirePermission("feed:create"), async (req, res, next
           line: body.line,
           machineId: body.machineId,
           title: body.title,
-          message: body.message
+          message: body.message,
+          operationId: body.operationId
         }
       });
 

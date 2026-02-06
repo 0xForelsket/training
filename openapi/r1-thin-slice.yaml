@@ -267,7 +267,12 @@ paths:
                   type: string
                 message:
                   type: string
+                operationId:
+                  type: string
+                  format: uuid
       responses:
+        '200':
+          description: Existing feed post replayed from operation id
         '201':
           description: Feed post created
         '401':
@@ -505,6 +510,9 @@ paths:
                   enum: [open, in_progress, resolved, closed]
                 note:
                   type: string
+                operationId:
+                  type: string
+                  format: uuid
       responses:
         '200':
           description: Issue status updated

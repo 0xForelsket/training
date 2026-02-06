@@ -38,6 +38,10 @@ const MesPage = lazy(async () => ({
   default: (await import("@/features/mes/mes-page")).MesPage
 }));
 
+const MesTabletPage = lazy(async () => ({
+  default: (await import("@/features/mes/mes-tablet-page")).MesTabletPage
+}));
+
 const NotFoundPage = lazy(async () => ({
   default: (await import("@/pages/not-found-page")).NotFoundPage
 }));
@@ -61,6 +65,7 @@ export default function App(): ReactElement {
               <Route path="/login" element={<LoginPage />} />
 
               <Route element={<ProtectedRoute />}>
+                <Route path="/mes/tablet" element={<MesTabletPage />} />
                 <Route element={<AppShell />}>
                   <Route index element={<Navigate to="/scan" replace />} />
                   <Route path="/scan" element={<ScanPage />} />

@@ -386,7 +386,7 @@ mesRouter.get("/mes/kpis", requirePermission("mes:read"), async (req, res, next)
   }
 });
 
-mesRouter.post("/mes/work-orders", requirePermission("mes:manage"), async (req, res, next) => {
+mesRouter.post("/mes/work-orders", requirePermission("mes:plan"), async (req, res, next) => {
   try {
     const auth = requireAuthContext(req);
     const body = workOrderCreateBodySchema.parse(req.body);
@@ -2218,7 +2218,7 @@ mesRouter.get("/mes/dispatch/board", requirePermission("mes:read"), async (req, 
   }
 });
 
-mesRouter.patch("/mes/dispatch/work-orders/:workOrderId/schedule", requirePermission("mes:manage"), async (req, res, next) => {
+mesRouter.patch("/mes/dispatch/work-orders/:workOrderId/schedule", requirePermission("mes:plan"), async (req, res, next) => {
   try {
     const auth = requireAuthContext(req);
     const { workOrderId } = workOrderParamsSchema.parse(req.params);

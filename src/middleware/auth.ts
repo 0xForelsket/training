@@ -2,6 +2,7 @@ import { NextFunction, Request, Response } from "express";
 import { prisma } from "../lib/prisma.js";
 import { AppError } from "../lib/errors.js";
 import { verifyAccessToken } from "../auth/tokens.js";
+import { listRolePermissions } from "../auth/permissions.js";
 
 function parseAuthorizationHeader(header?: string): string {
   if (!header) {
@@ -50,7 +51,8 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
         id: session.user.id,
         email: session.user.email,
         displayName: session.user.displayName,
-        role: session.user.role
+        role: session.user.role,
+        permissions: listRolePermissions(session.user.role)
       },
       scopes: session.user.scopes.map((scope) => ({
         scopeType: scope.scopeType,

@@ -16,7 +16,7 @@ Use this tracker for the full in-app MES scope (scope expansion beyond R2 adapte
 | [x] | R2.5-002 | Downtime + OEE engine | R2.5-001 | `DowntimeEvent` model + `/mes/downtime-events*` + `/mes/oee/summary` |
 | [x] | R2.5-003 | Quality workflows (checks, nonconformance, dispositions) | R2.5-001 | `QualityCheck`, `Nonconformance` models + `/mes/quality-checks*` + `/mes/nonconformances*` |
 | [x] | R2.5-004 | Traceability/genealogy and e-sign checkpoints | R2.5-001 | `MaterialLot`, `LotConsumption` models + `/mes/material-lots*` + `/mes/work-orders/:id/genealogy` + signature on work order completion/cancel |
-| [x] | R2.5-005 | Dispatch/scheduling board and line execution UX | R2.5-001 | `/mes/dispatch/board` + `/mes/dispatch/work-orders/:id/schedule` |
+| [x] | R2.5-005 | Dispatch/scheduling board and line execution UX | R2.5-001 | `/mes/dispatch/board` + `/mes/dispatch/work-orders/:id/schedule` + tablet mode UI (`/mes/tablet`) |
 | [x] | R2.5-006 | ERP/external integration hardening + reconciliation | R2.5-001 | `IntegrationSyncJob` model + `/mes/integration-sync*` + reconciliation + retry |
 
 ## Boundary

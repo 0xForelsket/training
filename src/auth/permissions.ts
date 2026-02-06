@@ -4,6 +4,10 @@ import { AppError } from "../lib/errors.js";
 import type { AuthContext, Permission } from "./types.js";
 
 const rolePermissions: Record<string, Permission[]> = {
+  planner: [
+    "mes:read",
+    "mes:plan"
+  ],
   operator: [
     "scan:read",
     "work_instruction:read",
@@ -40,6 +44,7 @@ const rolePermissions: Record<string, Permission[]> = {
     "huddle:create",
     "huddle:update",
     "mes:read",
+    "mes:plan",
     "mes:execute",
     "mes:manage",
     "audit:read"
@@ -62,6 +67,7 @@ const rolePermissions: Record<string, Permission[]> = {
     "huddle:create",
     "huddle:update",
     "mes:read",
+    "mes:plan",
     "mes:execute",
     "mes:manage",
     "audit:read"
@@ -84,6 +90,7 @@ const rolePermissions: Record<string, Permission[]> = {
     "huddle:create",
     "huddle:update",
     "mes:read",
+    "mes:plan",
     "mes:execute",
     "mes:manage",
     "audit:read"
@@ -106,6 +113,7 @@ const rolePermissions: Record<string, Permission[]> = {
     "huddle:create",
     "huddle:update",
     "mes:read",
+    "mes:plan",
     "mes:execute",
     "mes:manage",
     "audit:read"
@@ -124,6 +132,10 @@ export function requireAuthContext(req: Request): AuthContext {
 export function hasPermission(auth: AuthContext, permission: Permission): boolean {
   const allowed = rolePermissions[auth.user.role] ?? [];
   return allowed.includes(permission);
+}
+
+export function listRolePermissions(role: string): Permission[] {
+  return rolePermissions[role] ?? [];
 }
 
 export function assertPermission(req: Request, permission: Permission): AuthContext {

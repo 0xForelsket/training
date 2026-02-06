@@ -314,6 +314,7 @@ model IssueStatusHistory {
   changedByUserId String
   changedBy       User         @relation("IssueStatusChangedBy", fields: [changedByUserId], references: [id])
   note            String?
+  operationId     String?      @unique
   createdAt       DateTime     @default(now())
 
   @@index([issueId, createdAt])
@@ -393,6 +394,7 @@ model FeedPost {
   type         FeedPostType
   title        String
   message      String
+  operationId  String?      @unique
   createdAt    DateTime     @default(now())
 
   @@index([line, createdAt])

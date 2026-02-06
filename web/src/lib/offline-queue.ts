@@ -2,7 +2,7 @@ const OFFLINE_QUEUE_STORAGE_KEY = "cwp.offlineQueue.v1";
 
 interface OfflineQueueBase {
   operationId: string;
-  entityType: "issue" | "form_submission";
+  entityType: "issue" | "form_submission" | "feed_post";
   entityId: string;
   baseVersion: number;
   timestampLocal: string;
@@ -30,7 +30,34 @@ export interface FormSubmitOfflineOperation extends OfflineQueueBase {
   };
 }
 
-export type OfflineQueueOperation = IssueCreateOfflineOperation | FormSubmitOfflineOperation;
+export interface IssueStatusUpdateOfflineOperation extends OfflineQueueBase {
+  type: "issue.status.update";
+  payload: {
+    issueId: string;
+    machineId: string;
+    status: "open" | "in_progress" | "resolved" | "closed";
+    note?: string;
+    operationId: string;
+  };
+}
+
+export interface FeedCreateOfflineOperation extends OfflineQueueBase {
+  type: "feed.create";
+  payload: {
+    type: "announcement" | "call_for_help";
+    line: string;
+    machineId?: string;
+    title: string;
+    message: string;
+    operationId: string;
+  };
+}
+
+export type OfflineQueueOperation =
+  | IssueCreateOfflineOperation
+  | FormSubmitOfflineOperation
+  | IssueStatusUpdateOfflineOperation
+  | FeedCreateOfflineOperation;
 
 function hasWindowStorage(): boolean {
   return typeof window !== "undefined" && typeof window.localStorage !== "undefined";

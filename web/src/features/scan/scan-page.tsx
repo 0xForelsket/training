@@ -62,6 +62,7 @@ import { isApiRequestError } from "@/lib/api-error";
 import { assetTypeLabel, issueStatusLabel, priorityLabel } from "@/lib/labels";
 import type {
   AssetType,
+  FeedCreateResponse,
   FormListResponse,
   FormSubmissionResponse,
   FormTemplateField,
@@ -397,17 +398,25 @@ export function ScanPage(): ReactElement {
   });
 
   const issueStatusMutation = useMutation({
-    mutationFn: (payload: { issueId: string; status: IssueStatusValue }) =>
+    mutationFn: (payload: { issueId: string; status: IssueStatusValue; note?: string; operationId?: string }) =>
       apiFetch<IssueUpdateResponse>(`/issues/${payload.issueId}/status`, {
         method: "PATCH",
         body: {
-          status: payload.status
+          status: payload.status,
+          note: payload.note,
+          operationId: payload.operationId
         }
       }),
     onSuccess: (data) => {
-      toast.success("Status updated", {
-        description: `Issue is now ${issueStatusLabel(data.status)}`
-      });
+      if (data.operationReplayed) {
+        toast.info("Issue status already synced", {
+          description: "Duplicate status operation was replayed safely."
+        });
+      } else {
+        toast.success("Status updated", {
+          description: `Issue is now ${issueStatusLabel(data.status)}`
+        });
+      }
       void queryClient.invalidateQueries({ queryKey: ["machine-issues", machineId] });
     },
     onError: (error) => {
@@ -449,7 +458,7 @@ export function ScanPage(): ReactElement {
               body: operation.payload
             });
             void queryClient.invalidateQueries({ queryKey: ["machine-issues", operation.payload.machineId] });
-          } else {
+          } else if (operation.type === "form.submit") {
             await apiFetch<FormSubmissionResponse>(`/forms/${operation.payload.templateId}/submissions`, {
               method: "POST",
               body: {
@@ -459,6 +468,22 @@ export function ScanPage(): ReactElement {
               }
             });
             void queryClient.invalidateQueries({ queryKey: ["machine-forms", operation.payload.machineId] });
+          } else if (operation.type === "issue.status.update") {
+            await apiFetch<IssueUpdateResponse>(`/issues/${operation.payload.issueId}/status`, {
+              method: "PATCH",
+              body: {
+                status: operation.payload.status,
+                note: operation.payload.note,
+                operationId: operation.payload.operationId
+              }
+            });
+            void queryClient.invalidateQueries({ queryKey: ["machine-issues", operation.payload.machineId] });
+          } else {
+            await apiFetch<FeedCreateResponse>("/feed", {
+              method: "POST",
+              body: operation.payload
+            });
+            void queryClient.invalidateQueries({ queryKey: ["feed-posts"] });
           }
 
           removeOfflineOperation(operation.operationId);
@@ -887,6 +912,38 @@ export function ScanPage(): ReactElement {
     });
   }
 
+  async function submitIssueStatusUpdate(issue: IssueListItem, nextStatus: IssueStatusValue): Promise<void> {
+    try {
+      await issueStatusMutation.mutateAsync({
+        issueId: issue.issueId,
+        status: nextStatus
+      });
+    } catch (error) {
+      if (isQueueableOfflineError(error)) {
+        const operationId = crypto.randomUUID();
+        enqueueOfflineOperation({
+          operationId,
+          type: "issue.status.update",
+          entityType: "issue",
+          entityId: issue.issueId,
+          baseVersion: 0,
+          timestampLocal: new Date().toISOString(),
+          payload: {
+            issueId: issue.issueId,
+            machineId: issue.machineId,
+            status: nextStatus,
+            operationId
+          }
+        });
+        setQueuedCount(getOfflineQueueCount());
+        toast.info("Saved for offline sync", {
+          description: "Issue status update queued and will sync when online."
+        });
+        return;
+      }
+    }
+  }
+
   function handleIssueStatusUpdate(issue: IssueListItem): void {
     const nextStatus = issueStatusDrafts[issue.issueId] ?? issue.status;
     if (nextStatus === issue.status) {
@@ -898,10 +955,7 @@ export function ScanPage(): ReactElement {
       return;
     }
 
-    void issueStatusMutation.mutateAsync({
-      issueId: issue.issueId,
-      status: nextStatus
-    });
+    void submitIssueStatusUpdate(issue, nextStatus);
   }
 
   async function executeStatusChange(): Promise<void> {
@@ -909,10 +963,7 @@ export function ScanPage(): ReactElement {
       return;
     }
 
-    await issueStatusMutation.mutateAsync({
-      issueId: confirmStatusChange.issue.issueId,
-      status: confirmStatusChange.nextStatus
-    });
+    await submitIssueStatusUpdate(confirmStatusChange.issue, confirmStatusChange.nextStatus);
     setConfirmStatusChange(null);
   }
 

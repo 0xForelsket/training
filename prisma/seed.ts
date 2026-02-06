@@ -6,6 +6,7 @@ const prisma = new PrismaClient();
 export async function seedDatabase(): Promise<{
   operatorId: string;
   supervisorId: string;
+  plannerId: string;
   outsiderId: string;
   instructionId: string;
   formTemplateId: string;
@@ -41,9 +42,10 @@ export async function seedDatabase(): Promise<{
   await prisma.machine.deleteMany();
   await prisma.user.deleteMany();
 
-  const [operatorSecret, supervisorSecret, outsiderSecret] = await Promise.all([
+  const [operatorSecret, supervisorSecret, plannerSecret, outsiderSecret] = await Promise.all([
     hashSecret("1234"),
     hashSecret("9999"),
+    hashSecret("5555"),
     hashSecret("2222")
   ]);
 
@@ -65,6 +67,15 @@ export async function seedDatabase(): Promise<{
     }
   });
 
+  const planner = await prisma.user.create({
+    data: {
+      email: "planner1@factory.local",
+      displayName: "Planner One",
+      role: "planner",
+      authSecret: plannerSecret
+    }
+  });
+
   const outsider = await prisma.user.create({
     data: {
       email: "operator2@factory.local",
@@ -83,6 +94,11 @@ export async function seedDatabase(): Promise<{
       },
       {
         userId: supervisor.id,
+        scopeType: "line",
+        scopeValue: "Line A"
+      },
+      {
+        userId: planner.id,
         scopeType: "line",
         scopeValue: "Line A"
       },
@@ -275,6 +291,7 @@ export async function seedDatabase(): Promise<{
   return {
     operatorId: operator.id,
     supervisorId: supervisor.id,
+    plannerId: planner.id,
     outsiderId: outsider.id,
     instructionId: instruction.id,
     formTemplateId: formTemplate.id,

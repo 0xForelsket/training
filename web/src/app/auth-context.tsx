@@ -11,7 +11,7 @@ import {
 import { z } from "zod";
 import { ApiRequestError, toApiRequestError } from "@/lib/api-error";
 import { getOrCreateDeviceId } from "@/lib/device";
-import type { AuthSession } from "@/lib/api-types";
+import type { AuthSession, Permission } from "@/lib/api-types";
 
 const apiBase = import.meta.env.VITE_API_BASE_URL ?? "/api/v1";
 const SESSION_STORAGE_KEY = "cwp.session.v1";
@@ -26,6 +26,7 @@ const userSchema = z.object({
   email: z.string().email(),
   displayName: z.string(),
   role: z.string(),
+  permissions: z.array(z.string()).default([]).transform((items) => items as Permission[]),
   scopes: z.array(scopeSchema)
 });
 

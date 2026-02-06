@@ -77,6 +77,7 @@ describe("R1 thin slice with hardened auth and scoped RBAC", () => {
     expect(response.body.tokenType).toBe("Bearer");
     expect(response.body.accessToken).toBeTruthy();
     expect(response.body.refreshToken).toBeTruthy();
+    expect(response.body.user.permissions).toContain("mes:execute");
   });
 
   it("locks account after repeated failed login attempts", async () => {
@@ -378,6 +379,63 @@ describe("R1 thin slice with hardened auth and scoped RBAC", () => {
 
     expect(issueReplay.body.operationReplayed).toBe(true);
     expect(issueReplay.body.issueId).toBe(issueCreate.body.issueId);
+
+    const statusOperationId = "4b90d00b-e6b6-4491-83c3-feca7233f1bd";
+    const statusCreate = await request(app)
+      .patch(`/api/v1/issues/${issueCreate.body.issueId}/status`)
+      .set("Authorization", bearer(supervisorAccessToken))
+      .send({
+        status: "in_progress",
+        note: "Started from idempotency test",
+        operationId: statusOperationId
+      })
+      .expect(200);
+
+    expect(statusCreate.body.status).toBe("in_progress");
+    expect(statusCreate.body.operationReplayed).toBeUndefined();
+
+    const statusReplay = await request(app)
+      .patch(`/api/v1/issues/${issueCreate.body.issueId}/status`)
+      .set("Authorization", bearer(supervisorAccessToken))
+      .send({
+        status: "in_progress",
+        note: "Replay should not duplicate history.",
+        operationId: statusOperationId
+      })
+      .expect(200);
+
+    expect(statusReplay.body.status).toBe("in_progress");
+    expect(statusReplay.body.operationReplayed).toBe(true);
+
+    const feedOperationId = "7ea25ff4-351b-4577-9dc3-c5ec5db4cbf2";
+    const feedCreate = await request(app)
+      .post("/api/v1/feed")
+      .set("Authorization", bearer(operatorAccessToken))
+      .send({
+        type: "announcement",
+        line: "Line A",
+        title: "Idempotent feed post",
+        message: "First attempt should create post.",
+        operationId: feedOperationId
+      })
+      .expect(201);
+
+    expect(feedCreate.body.operationReplayed).toBeUndefined();
+
+    const feedReplay = await request(app)
+      .post("/api/v1/feed")
+      .set("Authorization", bearer(operatorAccessToken))
+      .send({
+        type: "announcement",
+        line: "Line A",
+        title: "Idempotent feed post",
+        message: "Replay should not duplicate.",
+        operationId: feedOperationId
+      })
+      .expect(200);
+
+    expect(feedReplay.body.operationReplayed).toBe(true);
+    expect(feedReplay.body.postId).toBe(feedCreate.body.postId);
 
     const formOperationId = "71f11b26-a2cf-4ad1-b8ca-71fd163d1000";
     const formCreate = await request(app)

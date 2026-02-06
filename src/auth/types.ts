@@ -19,6 +19,7 @@ export type Permission =
   | "huddle:create"
   | "huddle:update"
   | "mes:read"
+  | "mes:plan"
   | "mes:execute"
   | "mes:manage"
   | "audit:read";
@@ -28,6 +29,7 @@ export interface AuthUser {
   email: string;
   displayName: string;
   role: string;
+  permissions: Permission[];
 }
 
 export interface AuthScope {

@@ -1,6 +1,7 @@
 import { useMemo, useState, type FormEvent, type ReactElement } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import dayjs from "dayjs";
+import { Link } from "react-router-dom";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -22,6 +23,7 @@ import {
   mesWorkOrderOperationStatusLabel,
   mesWorkOrderStatusLabel
 } from "@/lib/labels";
+import { hasAnySessionPermission, hasSessionPermission } from "@/lib/permissions";
 import type {
   MesDispatchBoardResponse,
   MesKpiItem,
@@ -43,8 +45,6 @@ import {
   SelectValue
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-
-const MANAGER_ROLES = new Set(["supervisor", "department_manager", "plant_admin", "system_admin"]);
 
 function getLineScopes(scopes: Array<{ scopeType: string; scopeValue: string }> | undefined): string[] {
   if (!scopes) {
@@ -125,7 +125,12 @@ export function MesPage(): ReactElement {
   const [selectedLineState, setSelectedLineState] = useState("");
   const selectedLine = selectedLineState || lineOptions[0] || "";
 
-  const canManage = useMemo(() => MANAGER_ROLES.has(session?.user.role ?? ""), [session?.user.role]);
+  const canPlan = useMemo(() => hasSessionPermission(session, "mes:plan"), [session]);
+  const canExecute = useMemo(() => hasSessionPermission(session, "mes:execute"), [session]);
+  const canUseTablet = useMemo(
+    () => hasAnySessionPermission(session, ["mes:execute", "mes:manage"]),
+    [session]
+  );
 
   const [machineDraft, setMachineDraft] = useState("");
   const [machineFilter, setMachineFilter] = useState("");
@@ -323,19 +328,26 @@ export function MesPage(): ReactElement {
           <h1 className="text-xl font-semibold text-zinc-950">MES Control Deck</h1>
           <p className="text-sm text-zinc-600">KPI pulse and dispatch execution in one line-level board.</p>
         </div>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          className="gap-2"
-          onClick={() => {
-            void snapshotQuery.refetch();
-            void dispatchQuery.refetch();
-          }}
-        >
-          <RefreshCw className="h-4 w-4" />
-          Refresh
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          {canUseTablet ? (
+            <Button asChild type="button" variant="secondary" size="sm">
+              <Link to="/mes/tablet">Open Tablet Mode</Link>
+            </Button>
+          ) : null}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="gap-2"
+            onClick={() => {
+              void snapshotQuery.refetch();
+              void dispatchQuery.refetch();
+            }}
+          >
+            <RefreshCw className="h-4 w-4" />
+            Refresh
+          </Button>
+        </div>
       </div>
 
       <Card className="border-zinc-200 bg-gradient-to-br from-zinc-50 via-white to-emerald-50">
@@ -528,7 +540,7 @@ export function MesPage(): ReactElement {
             <CardDescription>Create and schedule work orders for the selected line.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            {canManage ? (
+            {canPlan ? (
               <form className="space-y-4" onSubmit={handleCreateWorkOrder}>
                 <div className="space-y-2">
                   <Label htmlFor="mes-order-code">Order Code</Label>
@@ -577,7 +589,7 @@ export function MesPage(): ReactElement {
                 </Button>
               </form>
             ) : (
-              <p className="text-sm text-zinc-600">You can execute orders from the board. Creation/scheduling is supervisor-managed.</p>
+              <p className="text-sm text-zinc-600">Planning controls are hidden for roles without MES planning permission.</p>
             )}
 
             <div className="grid gap-3 sm:grid-cols-2">
@@ -642,7 +654,7 @@ export function MesPage(): ReactElement {
                   </div>
 
                   <div className="mt-3 grid gap-2 md:grid-cols-[auto_auto_1fr]">
-                    {item.status === "planned" ? (
+                    {canExecute && item.status === "planned" ? (
                       <Button
                         type="button"
                         size="sm"
@@ -661,7 +673,7 @@ export function MesPage(): ReactElement {
                       </Button>
                     ) : null}
 
-                    {item.status === "in_progress" ? (
+                    {canExecute && item.status === "in_progress" ? (
                       <Button
                         type="button"
                         size="sm"
@@ -680,7 +692,7 @@ export function MesPage(): ReactElement {
                       </Button>
                     ) : null}
 
-                    {item.status === "in_progress" ? (
+                    {canExecute && item.status === "in_progress" ? (
                       <Input
                         id={`mes-complete-credential-${item.workOrderId}`}
                         type="password"
@@ -695,7 +707,7 @@ export function MesPage(): ReactElement {
                       />
                     ) : null}
 
-                    {canManage ? (
+                    {canPlan ? (
                       <div className="md:col-span-3 grid gap-2 sm:grid-cols-[1fr_auto]">
                         <Input
                           id={`mes-schedule-${item.workOrderId}`}

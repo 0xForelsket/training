@@ -1,7 +1,15 @@
-import { useMemo, useState, type FormEvent, type ReactElement } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactElement
+} from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import dayjs from "dayjs";
-import { BellRing, Megaphone, RefreshCw, Send, Siren } from "lucide-react";
+import { BellRing, Megaphone, RefreshCw, Send, Siren, Wifi, WifiOff } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/app/auth-context";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -21,9 +29,34 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { isApiRequestError } from "@/lib/api-error";
 import { feedTypeLabel } from "@/lib/labels";
-import type { FeedCreateResponse, FeedListResponse, FeedPostType } from "@/lib/api-types";
+import type {
+  FeedCreateResponse,
+  FeedListResponse,
+  FeedPostType,
+  FormSubmissionResponse,
+  IssueCreateResponse,
+  IssueUpdateResponse
+} from "@/lib/api-types";
+import {
+  enqueueOfflineOperation,
+  getOfflineQueueCount,
+  readOfflineQueue,
+  removeOfflineOperation
+} from "@/lib/offline-queue";
 
 type FeedTypeFilter = "all" | FeedPostType;
+
+function isQueueableOfflineError(error: unknown): boolean {
+  if (typeof navigator !== "undefined" && !navigator.onLine) {
+    return true;
+  }
+
+  if (error instanceof TypeError) {
+    return true;
+  }
+
+  return false;
+}
 
 function getLineScopes(scopes: Array<{ scopeType: string; scopeValue: string }> | undefined): string[] {
   if (!scopes) {
@@ -49,6 +82,10 @@ export function FeedPage(): ReactElement {
   const [machineId, setMachineId] = useState("");
   const [title, setTitle] = useState("");
   const [message, setMessage] = useState("");
+  const [isOnline, setIsOnline] = useState(() => navigator.onLine);
+  const [queuedCount, setQueuedCount] = useState(() => getOfflineQueueCount());
+  const [syncingQueue, setSyncingQueue] = useState(false);
+  const queueSyncInFlightRef = useRef(false);
   const effectiveLineFilter = lineOptions.length === 1 ? lineOptions[0] : lineFilter;
   const effectivePostLine = postLine || lineOptions[0] || "";
 
@@ -83,9 +120,15 @@ export function FeedPage(): ReactElement {
       });
     },
     onSuccess: (created) => {
-      toast.success(`${feedTypeLabel(created.type)} posted`, {
-        description: "Your post is now visible on the feed."
-      });
+      if (created.operationReplayed) {
+        toast.info("Post already synced", {
+          description: "Duplicate post operation was replayed safely."
+        });
+      } else {
+        toast.success(`${feedTypeLabel(created.type)} posted`, {
+          description: "Your post is now visible on the feed."
+        });
+      }
       setTitle("");
       setMessage("");
       setMachineId("");
@@ -104,6 +147,85 @@ export function FeedPage(): ReactElement {
       });
     }
   });
+
+  const syncOfflineQueue = useCallback(async (): Promise<void> => {
+    if (!navigator.onLine || queueSyncInFlightRef.current) {
+      return;
+    }
+
+    const queued = readOfflineQueue();
+    if (queued.length === 0) {
+      setQueuedCount(0);
+      return;
+    }
+
+    queueSyncInFlightRef.current = true;
+    setSyncingQueue(true);
+
+    let syncedCount = 0;
+
+    try {
+      for (const operation of queued) {
+        try {
+          if (operation.type === "issue.create") {
+            await apiFetch<IssueCreateResponse>("/issues", {
+              method: "POST",
+              body: operation.payload
+            });
+            void queryClient.invalidateQueries({ queryKey: ["machine-issues", operation.payload.machineId] });
+          } else if (operation.type === "form.submit") {
+            await apiFetch<FormSubmissionResponse>(`/forms/${operation.payload.templateId}/submissions`, {
+              method: "POST",
+              body: {
+                machineId: operation.payload.machineId,
+                values: operation.payload.values,
+                operationId: operation.payload.operationId
+              }
+            });
+            void queryClient.invalidateQueries({ queryKey: ["machine-forms", operation.payload.machineId] });
+          } else if (operation.type === "issue.status.update") {
+            await apiFetch<IssueUpdateResponse>(`/issues/${operation.payload.issueId}/status`, {
+              method: "PATCH",
+              body: {
+                status: operation.payload.status,
+                note: operation.payload.note,
+                operationId: operation.payload.operationId
+              }
+            });
+            void queryClient.invalidateQueries({ queryKey: ["machine-issues", operation.payload.machineId] });
+          } else {
+            await apiFetch<FeedCreateResponse>("/feed", {
+              method: "POST",
+              body: operation.payload
+            });
+            void queryClient.invalidateQueries({ queryKey: ["feed-posts"] });
+          }
+
+          removeOfflineOperation(operation.operationId);
+          syncedCount += 1;
+          setQueuedCount(getOfflineQueueCount());
+        } catch (error) {
+          if (isApiRequestError(error) && error.status >= 400 && error.status < 500) {
+            removeOfflineOperation(operation.operationId);
+            setQueuedCount(getOfflineQueueCount());
+            continue;
+          }
+
+          break;
+        }
+      }
+    } finally {
+      queueSyncInFlightRef.current = false;
+      setSyncingQueue(false);
+      setQueuedCount(getOfflineQueueCount());
+    }
+
+    if (syncedCount > 0) {
+      toast.success("Offline queue synced", {
+        description: `${syncedCount} queued operation${syncedCount === 1 ? "" : "s"} synced.`
+      });
+    }
+  }, [apiFetch, queryClient]);
 
   const errorMessage = useMemo(() => {
     if (!feedQuery.error) {
@@ -130,12 +252,86 @@ export function FeedPage(): ReactElement {
       return;
     }
 
-    await feedMutation.mutateAsync();
+    try {
+      await feedMutation.mutateAsync();
+    } catch (error) {
+      if (isQueueableOfflineError(error)) {
+        const operationId = crypto.randomUUID();
+        enqueueOfflineOperation({
+          operationId,
+          type: "feed.create",
+          entityType: "feed_post",
+          entityId: `feed:${effectivePostLine.trim()}`,
+          baseVersion: 0,
+          timestampLocal: new Date().toISOString(),
+          payload: {
+            type: postType,
+            line: effectivePostLine.trim(),
+            machineId: machineId.trim() || undefined,
+            title: title.trim(),
+            message: message.trim(),
+            operationId
+          }
+        });
+        setQueuedCount(getOfflineQueueCount());
+        toast.info("Saved for offline sync", {
+          description: "Feed post queued and will sync when online."
+        });
+        setTitle("");
+        setMessage("");
+        setMachineId("");
+      }
+    }
   }
+
+  useEffect(() => {
+    const handleOnline = () => {
+      setIsOnline(true);
+      void syncOfflineQueue();
+    };
+
+    const handleOffline = () => {
+      setIsOnline(false);
+    };
+
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+    };
+  }, [syncOfflineQueue]);
+
+  useEffect(() => {
+    if (isOnline && queuedCount > 0) {
+      void syncOfflineQueue();
+    }
+  }, [isOnline, queuedCount, syncOfflineQueue]);
 
   return (
     <div className="space-y-6">
-      <h1 className="text-xl font-semibold text-zinc-950">Feed</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-xl font-semibold text-zinc-950">Feed</h1>
+        <div className="flex items-center gap-3">
+          {queuedCount > 0 ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void syncOfflineQueue()}
+              disabled={!isOnline || syncingQueue}
+            >
+              <RefreshCw className="mr-1 h-3.5 w-3.5" />
+              {syncingQueue ? "Syncing..." : `Sync ${queuedCount} queued`}
+            </Button>
+          ) : null}
+          <div className="flex items-center gap-1.5 text-xs text-zinc-500">
+            {isOnline ? <Wifi className="h-3.5 w-3.5 text-emerald-600" /> : <WifiOff className="h-3.5 w-3.5 text-amber-600" />}
+            {isOnline ? "Online" : "Offline"}
+          </div>
+        </div>
+      </div>
 
       <div className="grid gap-6 lg:grid-cols-[0.95fr_1.05fr]">
         <Card className="h-fit">

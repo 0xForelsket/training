@@ -1,5 +1,29 @@
 export type AssetType = "machine" | "workstation" | "line";
 
+export type Permission =
+  | "scan:read"
+  | "work_instruction:read"
+  | "work_instruction:manage"
+  | "signature:create"
+  | "issue:read"
+  | "issue:create"
+  | "issue:update"
+  | "form:read"
+  | "form:create"
+  | "feed:read"
+  | "feed:create"
+  | "skill:read"
+  | "skill:manage"
+  | "skill:update_self"
+  | "huddle:read"
+  | "huddle:create"
+  | "huddle:update"
+  | "mes:read"
+  | "mes:plan"
+  | "mes:execute"
+  | "mes:manage"
+  | "audit:read";
+
 export interface UserScope {
   scopeType: string;
   scopeValue: string;
@@ -10,6 +34,7 @@ export interface AuthUser {
   email: string;
   displayName: string;
   role: string;
+  permissions: Permission[];
   scopes: UserScope[];
 }
 
@@ -162,7 +187,9 @@ export interface IssueListResponse {
   items: IssueListItem[];
 }
 
-export type IssueUpdateResponse = IssueListItem;
+export interface IssueUpdateResponse extends IssueListItem {
+  operationReplayed?: boolean;
+}
 
 export interface AuditEventItem {
   id: string;
@@ -199,7 +226,9 @@ export interface FeedListResponse {
   items: FeedPostItem[];
 }
 
-export type FeedCreateResponse = FeedPostItem;
+export interface FeedCreateResponse extends FeedPostItem {
+  operationReplayed?: boolean;
+}
 
 export type SkillAssignmentStatus = "assigned" | "in_progress" | "completed";
 
@@ -482,6 +511,257 @@ export interface MesDispatchBoardResponse {
     totalProduced: number;
   };
   items: MesWorkOrderItem[];
+}
+
+export interface MesWorkOrderListResponse {
+  items: MesWorkOrderItem[];
+}
+
+export interface MesWorkOrderDetailResponse extends MesWorkOrderItem {
+  productionEvents: Array<{
+    eventId: string;
+    type: "good_count" | "scrap_count" | "hold" | "release" | "note";
+    quantity: number | null;
+    note: string | null;
+    metadata: unknown;
+    occurredAt: string;
+    machineId: string | null;
+    actor: {
+      id: string;
+      displayName: string;
+      email: string;
+    };
+  }>;
+  consumedLots: Array<{
+    consumptionId: string;
+    quantity: number;
+    consumedAt: string;
+    lot: {
+      id: string;
+      lotCode: string;
+      partNumber: string;
+    };
+    actor: {
+      id: string;
+      displayName: string;
+      email: string;
+    };
+  }>;
+}
+
+export interface MesProductionEventCreateResponse {
+  event: {
+    eventId: string;
+    workOrderId: string;
+    line: string;
+    machineId: string | null;
+    actorUserId: string;
+    type: "good_count" | "scrap_count" | "hold" | "release" | "note";
+    quantity: number | null;
+    note: string | null;
+    metadata: unknown;
+    occurredAt: string;
+    createdAt: string;
+  };
+  workOrder: MesWorkOrderItem;
+}
+
+export interface MesOperationUpdateResponse {
+  operationId: string;
+  workOrderId: string;
+  sequence: number;
+  code: string;
+  name: string;
+  status: MesWorkOrderOperationStatus;
+  assignedUser: {
+    id: string;
+    displayName: string;
+    email: string;
+  } | null;
+  startedAt: string | null;
+  completedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface MesDowntimeEventItem {
+  eventId: string;
+  line: string;
+  machineId: string | null;
+  workOrderId: string | null;
+  reasonCode: string;
+  comment: string | null;
+  startedAt: string;
+  endedAt: string | null;
+  createdByUserId: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type MesDowntimeCreateResponse = MesDowntimeEventItem;
+export type MesDowntimeCloseResponse = MesDowntimeEventItem;
+
+export interface MesOeeSummaryResponse {
+  line: string;
+  machineId: string | null;
+  windowMinutes: number;
+  capturedAt: string;
+  counts: {
+    good: number;
+    scrap: number;
+    total: number;
+    target: number;
+  };
+  downtime: {
+    minutes: number;
+    events: number;
+  };
+  factors: {
+    availability: number;
+    performance: number;
+    quality: number;
+  };
+  percentages: {
+    availability: number;
+    performance: number;
+    quality: number;
+    oee: number;
+  };
+}
+
+export interface MesQualityCheckItem {
+  checkId: string;
+  line: string;
+  machineId: string | null;
+  workOrderId: string | null;
+  checkpoint: string;
+  result: "pass" | "fail" | "hold";
+  measuredValue: number | null;
+  measuredUnit: string | null;
+  note: string | null;
+  checkedAt: string;
+  createdAt: string;
+  createdBy: {
+    id: string;
+    displayName: string;
+    email: string;
+  };
+}
+
+export interface MesQualityCheckListResponse {
+  items: MesQualityCheckItem[];
+}
+
+export type MesQualityCheckCreateResponse = MesQualityCheckItem;
+
+export interface MesNonconformanceItem {
+  nonconformanceId: string;
+  line: string;
+  machineId: string | null;
+  workOrderId: string | null;
+  lotId: string | null;
+  category: string;
+  severity: string;
+  status: "open" | "contained" | "resolved" | "closed";
+  description: string;
+  disposition: string | null;
+  resolvedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  createdBy: {
+    id: string;
+    displayName: string;
+    email: string;
+  };
+  resolvedBy: {
+    id: string;
+    displayName: string;
+    email: string;
+  } | null;
+}
+
+export interface MesNonconformanceListResponse {
+  items: MesNonconformanceItem[];
+}
+
+export type MesNonconformanceCreateResponse = MesNonconformanceItem;
+export type MesNonconformanceUpdateResponse = MesNonconformanceItem;
+
+export interface MesMaterialLotItem {
+  lotId: string;
+  line: string;
+  lotCode: string;
+  partNumber: string;
+  supplier: string | null;
+  quantityReceived: number;
+  quantityRemaining: number;
+  receivedAt: string;
+  createdAt: string;
+  receivedBy: {
+    id: string;
+    displayName: string;
+    email: string;
+  };
+}
+
+export interface MesMaterialLotListResponse {
+  items: MesMaterialLotItem[];
+}
+
+export interface MesLotConsumptionCreateResponse {
+  consumptionId: string;
+  workOrderId: string;
+  quantity: number;
+  consumedAt: string;
+  lot: {
+    id: string;
+    lotCode: string;
+    partNumber: string;
+  };
+  actor: {
+    id: string;
+    displayName: string;
+    email: string;
+  };
+}
+
+export interface MesGenealogyResponse {
+  workOrder: {
+    workOrderId: string;
+    line: string;
+    orderCode: string;
+    partNumber: string;
+  };
+  lots: Array<{
+    consumptionId: string;
+    quantity: number;
+    consumedAt: string;
+    lot: {
+      id: string;
+      lotCode: string;
+      partNumber: string;
+      supplier: string | null;
+    };
+    actor: {
+      id: string;
+      displayName: string;
+      email: string;
+    };
+  }>;
+  nonconformances: Array<{
+    nonconformanceId: string;
+    status: "open" | "contained" | "resolved" | "closed";
+    category: string;
+    severity: string;
+    description: string;
+    lotId: string | null;
+    createdAt: string;
+    createdBy: {
+      id: string;
+      displayName: string;
+      email: string;
+    };
+  }>;
 }
 
 export type MesWorkOrderCreateResponse = MesWorkOrderItem;

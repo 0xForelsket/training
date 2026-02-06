@@ -17,14 +17,16 @@ This repo contains:
   - Login with lockout/rate-limit error handling
   - Scan context and issue creation/management
   - Camera QR/code scanning path with manual fallback
-  - Offline queue + sync for issue/form submissions
+  - Offline queue + sync for issue/form submissions + issue status/feed writes
   - Checklist execution and submission in scan context
   - Instruction detail + signature re-auth modal
   - Supervisor audit filtering + CSV export
   - Factory feed stream and post composer
   - Post-R1 skills matrix core APIs (backend-first)
   - Post-R1 MES Control Deck (KPI filters/auto-refresh + dispatch controls)
+  - MES line tablet mode (`/mes/tablet`) for touch-first execution workflows
   - R2.5 MES execution APIs (work orders, OEE inputs, quality, traceability, dispatch, integration reconciliation)
+  - Planner role with plan-only MES access (`mes:plan`) for work order create/schedule
 
 ## Prerequisites
 - Bun `>=1.3`
@@ -182,6 +184,7 @@ Frontend uses dev proxy to backend at `http://localhost:3000` by default.
 - Users:
   - Operator (`authSecret`/PIN: `1234`)
   - Supervisor (`authSecret`/PIN: `9999`)
+  - Planner (`authSecret`/PIN: `5555`)
   - Outsider Operator (`authSecret`/PIN: `2222`, scope: `Line B`)
 
 ## Note on Local Postgres Port

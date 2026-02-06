@@ -25,6 +25,7 @@ describe("R2.5 full MES scope", () => {
   let lotId = "";
   let operatorAccessToken = "";
   let supervisorAccessToken = "";
+  let plannerAccessToken = "";
   let outsiderAccessToken = "";
 
   beforeEach(async () => {
@@ -38,6 +39,7 @@ describe("R2.5 full MES scope", () => {
 
     operatorAccessToken = (await login("operator1@factory.local", "1234")).accessToken;
     supervisorAccessToken = (await login("supervisor1@factory.local", "9999")).accessToken;
+    plannerAccessToken = (await login("planner1@factory.local", "5555")).accessToken;
     outsiderAccessToken = (await login("operator2@factory.local", "2222")).accessToken;
   });
 
@@ -134,6 +136,71 @@ describe("R2.5 full MES scope", () => {
       .set("Authorization", bearer(outsiderAccessToken))
       .query({ line: "Line A" })
       .expect(403);
+  });
+
+  it("allows planner to create and schedule work orders but blocks execution actions", async () => {
+    const created = await request(app)
+      .post("/api/v1/mes/work-orders")
+      .set("Authorization", bearer(plannerAccessToken))
+      .send({
+        line: "Line A",
+        machineId: "M-100",
+        orderCode: `WO-PLAN-${Date.now()}`,
+        partNumber: "PN-PLAN-01",
+        targetQuantity: 90,
+        operations: [
+          { sequence: 10, code: "OP-SET", name: "Setup", assignedUserId: operatorUserId },
+          { sequence: 20, code: "OP-RUN", name: "Run", assignedUserId: operatorUserId }
+        ]
+      })
+      .expect(201);
+
+    const createdWorkOrderId = created.body.workOrderId as string;
+
+    await request(app)
+      .patch(`/api/v1/mes/dispatch/work-orders/${createdWorkOrderId}/schedule`)
+      .set("Authorization", bearer(plannerAccessToken))
+      .send({
+        scheduledStartAt: new Date(Date.now() + 1000 * 60 * 45).toISOString()
+      })
+      .expect(200);
+
+    await request(app)
+      .patch(`/api/v1/mes/work-orders/${createdWorkOrderId}/status`)
+      .set("Authorization", bearer(plannerAccessToken))
+      .send({
+        status: "in_progress"
+      })
+      .expect(403);
+
+    const nonconformance = await request(app)
+      .post("/api/v1/mes/nonconformances")
+      .set("Authorization", bearer(operatorAccessToken))
+      .send({
+        line: "Line A",
+        machineId: "M-100",
+        workOrderId: createdWorkOrderId,
+        lotId,
+        category: "setup",
+        severity: "medium",
+        description: "Planner role permission test."
+      })
+      .expect(201);
+
+    await request(app)
+      .patch(`/api/v1/mes/nonconformances/${nonconformance.body.nonconformanceId}/status`)
+      .set("Authorization", bearer(plannerAccessToken))
+      .send({
+        status: NonconformanceStatus.contained,
+        disposition: "Planning role cannot disposition."
+      })
+      .expect(403);
+
+    await request(app)
+      .patch(`/api/v1/mes/work-orders/${createdWorkOrderId}/status`)
+      .set("Authorization", bearer(operatorAccessToken))
+      .send({ status: "in_progress" })
+      .expect(200);
   });
 
   it("handles downtime, oee summary, quality checks, and nonconformance resolution", async () => {

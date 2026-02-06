@@ -33,7 +33,8 @@ const issueAssignBodySchema = z.object({
 
 const issueStatusBodySchema = z.object({
   status: z.nativeEnum(IssueStatus),
-  note: z.string().min(1).max(1_000).optional()
+  note: z.string().min(1).max(1_000).optional(),
+  operationId: z.string().uuid().optional()
 });
 
 const validTransitions: Record<IssueStatus, IssueStatus[]> = {
@@ -453,6 +454,61 @@ issueRouter.patch("/issues/:issueId/status", requirePermission("issue:update"), 
     const { issueId } = issueParamsSchema.parse(req.params);
     const body = issueStatusBodySchema.parse(req.body);
 
+    if (body.operationId) {
+      const replayed = await prisma.issueStatusHistory.findUnique({
+        where: { operationId: body.operationId },
+        include: {
+          issue: {
+            include: {
+              machine: true,
+              reporter: {
+                select: {
+                  id: true,
+                  displayName: true,
+                  email: true
+                }
+              },
+              assignedTo: {
+                select: {
+                  id: true,
+                  displayName: true,
+                  email: true
+                }
+              },
+              resolvedBy: {
+                select: {
+                  id: true,
+                  displayName: true,
+                  email: true
+                }
+              }
+            }
+          }
+        }
+      });
+
+      if (replayed) {
+        assertLineScope(req, replayed.issue.machine.line);
+        res.status(200).json({
+          issueId: replayed.issue.id,
+          machineId: replayed.issue.machineId,
+          category: replayed.issue.category,
+          priority: replayed.issue.priority,
+          title: replayed.issue.title,
+          description: replayed.issue.description,
+          status: replayed.issue.status,
+          createdAt: replayed.issue.createdAt,
+          updatedAt: replayed.issue.updatedAt,
+          resolvedAt: replayed.issue.resolvedAt,
+          reporter: replayed.issue.reporter,
+          assignee: replayed.issue.assignedTo,
+          resolvedBy: replayed.issue.resolvedBy,
+          operationReplayed: true
+        });
+        return;
+      }
+    }
+
     const issue = await prisma.issue.findUnique({
       where: { id: issueId },
       include: { machine: true }
@@ -510,7 +566,8 @@ issueRouter.patch("/issues/:issueId/status", requirePermission("issue:update"), 
           fromStatus: issue.status,
           toStatus: body.status,
           changedByUserId: auth.user.id,
-          note: body.note
+          note: body.note,
+          operationId: body.operationId
         }
       });
 

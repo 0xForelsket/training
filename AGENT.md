@@ -49,13 +49,23 @@ Started post-R1 work:
   - Integration sync queue + reconciliation + retry
 - R2.5 integration coverage: `tests/post-r25-mes-full.test.ts`
 - API contract doc: `docs/spec/r25_mes_execution_api_contracts.md`
+- Planner role + planning permission now implemented:
+  - Role: `planner`
+  - Permission: `mes:plan`
+  - Planner can create/schedule work orders and read MES views, but cannot run execution actions
 - Frontend pages added:
   - `web/src/features/skills/skills-page.tsx`
   - `web/src/features/huddle/huddle-page.tsx`
 - Frontend MES Control Deck page added (KPI + dispatch controls):
   - `web/src/features/mes/mes-page.tsx`
+- Frontend MES Tablet Mode page added:
+  - `web/src/features/mes/mes-tablet-page.tsx`
 - E2E coverage added: `tests/e2e/r2-skills-huddle.spec.ts`
 - E2E coverage added for MES control deck: `tests/e2e/r2-mes-kpi.spec.ts`
+- E2E coverage added for MES tablet mode: `tests/e2e/r25-mes-tablet.spec.ts`
+- R2-005 offline queue expansion completed:
+  - Queue now supports issue status updates and feed post creates
+  - Backend idempotency keys added for these write paths
 
 ## R1 Status Snapshot
 
@@ -75,14 +85,14 @@ Implemented frontend scope:
 - Instruction detail + signature re-auth modal
 - Issue create + supervisor assign/resolve controls
 - Forms/checklist execution and submit
-- Offline queue + sync for issue/form submissions
+- Offline queue + sync for issue/form submissions + issue status/feed writes
 - Factory feed posting/stream
 - Supervisor audit filtering + CSV export
 
 Validation status:
 - Unit/integration tests: passing
 - Frontend lint/build: passing
-- Playwright E2E: passing (`tests/e2e/r1-workflows.spec.ts`, `tests/e2e/r2-skills-huddle.spec.ts`, `tests/e2e/r2-mes-kpi.spec.ts`)
+- Playwright E2E: passing (`tests/e2e/r1-workflows.spec.ts`, `tests/e2e/r2-skills-huddle.spec.ts`, `tests/e2e/r2-mes-kpi.spec.ts`, `tests/e2e/r25-mes-tablet.spec.ts`)
 - Evidence/logs captured in `docs/validation/evidence/`
 
 ## What We Learned (Important)
@@ -111,6 +121,10 @@ Validation status:
 6. External adapter calls need explicit timeout + retry boundaries.
 - Use bounded retries with exponential backoff for transient faults.
 - Treat upstream schema mismatches as hard failures (no blind retries).
+
+7. Prefer permission-driven UI gating over role-name checks.
+- Frontend MES controls now gate on explicit permissions (`mes:plan`, `mes:execute`, `mes:manage`).
+- Keep session payload permissions in sync with backend role mapping.
 
 ## Basic Workflows
 
@@ -184,6 +198,11 @@ Post-R1 MES Control Deck workflow:
 4. In `http` mode, adapter applies timeout + retry controls before returning snapshot or explicit upstream error.
 5. Frontend `/mes` control deck visualizes KPI status cards/trends and includes dispatch board execution controls.
 
+Planner MES workflow:
+1. Planner logs in (`planner1@factory.local`, PIN `5555`) with line scope.
+2. Planner creates/schedules work orders (`POST /mes/work-orders`, `PATCH /mes/dispatch/work-orders/:id/schedule`).
+3. Planner can view MES dispatch/KPI data but cannot execute production actions (`mes:execute` required).
+
 R2.5 MES execution workflow:
 1. Supervisor creates/schedules work order (`POST /mes/work-orders`, dispatch schedule endpoint).
 2. Operator starts work order/operations and logs production events.
@@ -191,6 +210,12 @@ R2.5 MES execution workflow:
 4. Operator records quality checks; supervisor manages nonconformance lifecycle.
 5. Material lots are received, consumed, and traced through genealogy endpoint.
 6. Integration sync jobs are queued/retried and monitored via reconciliation endpoint.
+
+MES tablet mode workflow:
+1. Operator opens `/mes/tablet` for touch-first line station execution.
+2. Operator starts/completes work orders, updates operation status, and logs production events.
+3. Operator captures downtime, quality checks, lot consumption, and genealogy checks from one page.
+4. Supervisor/manager can disposition nonconformances from tablet mode.
 
 ### 4) Database Change Workflow
 
@@ -265,7 +290,9 @@ Frontend workflow pages:
 - `web/src/features/skills/skills-page.tsx`
 - `web/src/features/huddle/huddle-page.tsx`
 - `web/src/features/mes/mes-page.tsx`
+- `web/src/features/mes/mes-tablet-page.tsx`
 - `web/src/lib/offline-queue.ts`
+- `web/src/lib/permissions.ts`
 
 Contracts and specs:
 - `docs/spec/r1_api_contracts.md`
