@@ -10,6 +10,11 @@ This repo contains:
   - Part 11-style e-signature capture
   - Audit event query
   - Issue creation
+- Bun + React + Vite frontend thin slice in `web/` (shadcn/ui):
+  - Login with lockout/rate-limit error handling
+  - Scan context and issue creation
+  - Instruction detail + signature re-auth modal
+  - Supervisor audit filtering + CSV export
 
 ## Prerequisites
 - Bun `>=1.3`
@@ -77,6 +82,8 @@ Authorization: Bearer <access-token-jwt>
 ```bash
 bun run test
 bun run build
+bun run web:lint
+bun run web:build
 ```
 
 Tests run with `QUEUE_DRIVER=memory` and `RATE_LIMIT_DRIVER=memory` automatically (`NODE_ENV=test`) so no Redis dependency is required for CI/unit execution.
@@ -86,6 +93,14 @@ Redis integration checks for queue + distributed rate limiting:
 ```bash
 bun run test:redis
 ```
+
+Frontend local dev:
+
+```bash
+bun run web:dev
+```
+
+Frontend uses dev proxy to backend at `http://localhost:3000` by default.
 
 ## Thin Slice Endpoints
 - `GET /api/v1/health`

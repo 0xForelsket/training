@@ -34,10 +34,11 @@ Use this as the primary execution tracker for R1. Keep statuses current as work 
 | [x] | R1-062 | Add Redis worker integration test coverage | R1-041 | `tests/redis-worker.integration.test.ts`, `bun run test:redis` passing |
 | [x] | R1-063 | Populate validation evidence pack for QA review | R1-051, R1-052 | `docs/validation/evidence/R1_*_2026-02-06.*` artifacts generated |
 | [x] | R1-064 | Back rate limiting with Redis for distributed deployments | R1-061, R1-002 | `src/middleware/rate-limit.ts`, `tests/redis-rate-limit.integration.test.ts`, `bun run test:redis` |
+| [x] | R1-070 | Build frontend thin slice with shadcn/ui | R1-060, R1-021, R1-022, R1-030, R1-032, R1-040 | `web/src/features/*`, route-level code splitting, `bun run web:build` + `bun run web:lint` passing |
 
 ## Critical Path (Current)
 - No open critical-path items in this R1 checklist snapshot.
 
 ## Next Up
 - Replace temporary QA placeholders with named approvers/signatures.
-- Build frontend thin slice (login, scan context, instruction, signature, issue, supervisor audit).
+- Add FE E2E validation (Playwright) and append run artifacts to validation evidence pack.
